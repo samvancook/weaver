@@ -5062,38 +5062,40 @@ async function getPoetryPleaseApprovedGraphicBooks() {
   return summarizeBooks(records.map(record => ({ bookTitle: record.book })));
 }
 
-async function getManualGraphicsReworkCandidates(bookTitle = "") {
-  const requestedKey = normalizeBookKey(bookTitle);
+async function getReviewedPigGraphicsRecords(decision) {
   const rows = await readPigCompletedGraphicsRows();
   const canonicalBookAuthorMap = await getCanonicalGraphicsBookAuthorMap();
   const runtimeState = await getRuntimeGraphicsState(rows.map(row => row[PIG_COMPLETION_COLUMNS.completionId - 1]));
-  const handoffState = await getRuntimeGraphicsHandoffState(
-    rows.map(row => cleanSheetWhitespace(row[PIG_COMPLETION_COLUMNS.requestId - 1]))
-  );
-  let existingManualReworkCompletionIds = new Set();
-  try {
-    const runtimeQueue = await syncWeaverRuntimeDb("get_handoff_queue", { limit: 5000 });
-    existingManualReworkCompletionIds = new Set(
-      (Array.isArray(runtimeQueue?.records) ? runtimeQueue.records : [])
-        .filter(record => cleanSheetWhitespace(record?.sourceSystem) === "weaver_manual_rework")
-        .map(record => cleanSheetWhitespace(
-          record?.sourcePayload?.sourceCompletionId
-          || record?.sourceCompletionId
-        ))
-        .filter(Boolean)
-    );
-  } catch {
-    existingManualReworkCompletionIds = new Set();
+  const handoffState = await getRuntimeGraphicsHandoffState(rows.map(row => cleanSheetWhitespace(row[PIG_COMPLETION_COLUMNS.requestId - 1])));
+  const records = rows.map((row, index) => overlayRuntimeHandoffState(
+    overlayRuntimeGraphicsState(buildPigQcRecordFromSheetRow(row, index, canonicalBookAuthorMap), runtimeState), handoffState
+  )).filter(Boolean);
+  if (cleanSheetWhitespace(process.env.WEAVER_GRAPHICS_QC_READ_BACKEND).toLowerCase() === "firestore") {
+    const result = await syncWeaverRuntimeDb("get_pending_graphics_qc", { includeCleanup: false, includeReviewed: true });
+    if (!result?.ok || !Array.isArray(result.records)) throw new Error(result?.error || "Graphics QC history read failed");
+    // Retain older sheet-only completions. Where both exist, the current
+    // Firestore card wins, including pending and superseded states.
+    const byCompletion = new Map(records.map(record => [record.pigCompletionId, record]));
+    result.records.forEach(record => byCompletion.set(record.pigCompletionId, record));
+    return [...byCompletion.values()].filter(record => normalizeGraphicsQcDecision(record.graphicsQcDecision) === decision);
   }
-  return rows
-    .map((row, index) => overlayRuntimeHandoffState(
-      overlayRuntimeGraphicsState(buildPigQcRecordFromSheetRow(row, index, canonicalBookAuthorMap), runtimeState),
-      handoffState
-    ))
-    .filter(Boolean)
+  return records.filter(record => normalizeGraphicsQcDecision(record.graphicsQcDecision) === decision);
+}
+
+async function getManualGraphicsReworkHistory() {
+  const result = await syncWeaverRuntimeDb("get_handoff_requests", { manualReworkHistory: true });
+  if (!result?.ok || !Array.isArray(result.records)) throw new Error(result?.error || "Revision history could not be checked");
+  return result.records;
+}
+
+async function getManualGraphicsReworkCandidates(bookTitle = "") {
+  const requestedKey = normalizeBookKey(bookTitle);
+  const [records, history] = await Promise.all([getReviewedPigGraphicsRecords("APPROVE"), getManualGraphicsReworkHistory()]);
+  const existing = new Set(history.map(record => cleanSheetWhitespace(record.sourceCompletionId || record.sourcePayload?.sourceCompletionId)));
+  return records
     .filter(record => normalizeGraphicsQcDecision(record.graphicsQcDecision) === "APPROVE")
-    .filter(record => cleanSheetWhitespace(record.sourceTool) === "P.I.G.")
-    .filter(record => !existingManualReworkCompletionIds.has(cleanSheetWhitespace(record.pigCompletionId)))
+    .filter(record => !record.sourceTool || cleanSheetWhitespace(record.sourceTool) === "P.I.G.")
+    .filter(record => !existing.has(cleanSheetWhitespace(record.pigCompletionId)))
     .filter(record => !requestedKey || normalizeBookKey(record.bookTitle) === requestedKey);
 }
 
@@ -5107,10 +5109,35 @@ async function createManualGraphicsReworkRequests(records = [], note = "") {
     return { ok: false, error: "A rework note is required." };
   }
 
+  const ids = selected.map(record => cleanSheetWhitespace(record.pigCompletionId));
+  if (ids.some(id => !id) || new Set(ids).size !== ids.length) {
+    throw new Error("Select each exact approved completion only once. No revision requests were created.");
+  }
+  const [approved, history] = await Promise.all([getReviewedPigGraphicsRecords("APPROVE"), getManualGraphicsReworkHistory()]);
+  const existing = new Map(history.map(record => [cleanSheetWhitespace(record.sourceCompletionId || record.sourcePayload?.sourceCompletionId), record]));
+  const sources = [];
+  const reused = [];
+  // Resolve and validate every source before creating any requests. Browser
+  // metadata is not authoritative and old tabs may show a revoked approval.
+  for (const selectedRecord of selected) {
+    const id = cleanSheetWhitespace(selectedRecord.pigCompletionId);
+    const record = approved.find(record => cleanSheetWhitespace(record.pigCompletionId) === id
+      && cleanSheetWhitespace(record.graphicsRequestId) === cleanSheetWhitespace(selectedRecord.graphicsRequestId)
+      && normalizeGraphicsQcDecision(record.graphicsQcDecision) === "APPROVE"
+      && (!record.sourceTool || cleanSheetWhitespace(record.sourceTool) === "P.I.G."));
+    if (!record) throw new Error(`Completion ${id} is no longer an eligible approved graphic. Refresh before retrying.`);
+    if (existing.has(id)) { reused.push(existing.get(id)); continue; }
+    if (record.storageTarget === "firestore") {
+      sources.push(await validateEditableProjectForRework(record));
+    } else {
+      await validateCompletionEditableProjectIdentity({ ...record, completionId: record.pigCompletionId });
+      sources.push({ ...record, ...getEditableIdentityValues(record) });
+    }
+  }
   const now = new Date().toISOString();
-  const requests = selected.map((record, index) => {
-    const originalCompletionId = cleanSheetWhitespace(record.pigCompletionId || record.sourceCompletionId);
-    const requestId = `manual-rework:${originalCompletionId}:${Date.now()}-${index + 1}`;
+  const requests = sources.map(record => {
+    const originalCompletionId = cleanSheetWhitespace(record.pigCompletionId);
+    const requestId = `manual-rework:${originalCompletionId}`;
     const contentType = inferPoetryPleaseContentType(record, "");
     if (!contentType) {
       throw new Error(`Approved graphic ${cleanSheetWhitespace(record.graphicsRequestId) || "without an ID"} is missing contentType`);
@@ -5124,10 +5151,16 @@ async function createManualGraphicsReworkRequests(records = [], note = "") {
       sourceCompletionId: originalCompletionId,
       revisionOf: originalCompletionId,
       originalGraphicsRequestId: cleanSheetWhitespace(record.graphicsRequestId),
-      version: record.version || 2,
+      version: (Number(record.version) || 1) + 1,
       pigProjectId: cleanSheetWhitespace(record.pigProjectId),
       editableProjectFileId: cleanSheetWhitespace(record.editableProjectFileId || record.projectFileId),
       editableProjectUrl: cleanSheetWhitespace(record.editableProjectUrl),
+      contentId: record.contentId || record.imageId || record.sourceRecordId || record.recordId,
+      imageId: record.imageId || record.contentId || record.sourceRecordId || record.recordId,
+      sourceIdentity: record.sourceIdentity || {},
+      textHash: record.textHash || "",
+      assetSet: record.assetSet || [],
+      previousAssetSet: record.assetSet || [],
       reworkReason: "correct_and_recreate",
       metadataIssue: cleanSheetWhitespace(record.metadataIssue),
       aestheticIssue: cleanSheetWhitespace(record.aestheticIssue),
@@ -5159,10 +5192,16 @@ async function createManualGraphicsReworkRequests(records = [], note = "") {
         sourceCompletionId: originalCompletionId,
         revisionOf: originalCompletionId,
         originalGraphicsRequestId: cleanSheetWhitespace(record.graphicsRequestId),
-        version: record.version || 2,
+        version: (Number(record.version) || 1) + 1,
         pigProjectId: cleanSheetWhitespace(record.pigProjectId),
         editableProjectFileId: cleanSheetWhitespace(record.editableProjectFileId || record.projectFileId),
         editableProjectUrl: cleanSheetWhitespace(record.editableProjectUrl),
+        contentId: record.contentId || record.imageId || record.sourceRecordId || record.recordId,
+        imageId: record.imageId || record.contentId || record.sourceRecordId || record.recordId,
+        sourceIdentity: record.sourceIdentity || {},
+        textHash: record.textHash || "",
+        assetSet: record.assetSet || [],
+        previousAssetSet: record.assetSet || [],
         reworkReason: "correct_and_recreate",
         previousAssetUrl: cleanSheetWhitespace(record.assetLinkUrl || record.assetUrl),
         previousAssetPreviewUrl: cleanSheetWhitespace(record.assetPreviewUrl),
@@ -5171,13 +5210,21 @@ async function createManualGraphicsReworkRequests(records = [], note = "") {
     };
   });
 
-  const runtime = await syncWeaverRuntimeDb("upsert_handoff_requests", { requests });
+  const runtime = requests.length
+    ? await syncWeaverRuntimeDb("upsert_handoff_requests", { requests, createManualReworkOnly: true })
+    : { ok: true, records: [], count: 0, createdCount: 0 };
+  if (!runtime?.ok || !Array.isArray(runtime.records) || runtime.records.length !== requests.length
+      || !Number.isInteger(runtime.createdCount) || runtime.createdCount < 0 || runtime.createdCount > requests.length
+      || requests.some(request => !runtime.records.some(saved => saved.graphicsRequestId === request.graphicsRequestId))) {
+    throw new Error("Revision requests were not fully acknowledged. Some may have saved; refresh before retrying.");
+  }
   invalidateQueueSnapshots();
   return {
     ok: true,
     version: `${appVersion}-service-account`,
-    createdCount: requests.length,
-    requests,
+    createdCount: Number(runtime.createdCount || 0),
+    existingCount: reused.length + runtime.records.length - Number(runtime.createdCount || 0),
+    requests: [...runtime.records, ...reused],
     runtime
   };
 }
@@ -6579,20 +6626,14 @@ async function getPigReworkRequests(filterMode = "all") {
 
 async function getPigMismatchRecords(filterMode = "all") {
   return getCachedQueueSnapshot(`graphics-mismatch:${cleanSheetWhitespace(filterMode).toLowerCase() || "all"}`, async () => {
-    const rows = await readPigCompletedGraphicsRows();
-    const canonicalBookAuthorMap = await getCanonicalGraphicsBookAuthorMap();
-    const runtimeState = await getRuntimeGraphicsState(rows.map(row => row[PIG_COMPLETION_COLUMNS.completionId - 1]));
-    const handoffState = await getRuntimeGraphicsHandoffState(
-      rows.map(row => cleanSheetWhitespace(row[PIG_COMPLETION_COLUMNS.requestId - 1]))
-    );
-    let records = rows
-      .map((row, index) => overlayRuntimeHandoffState(
-        overlayRuntimeGraphicsState(buildPigQcRecordFromSheetRow(row, index, canonicalBookAuthorMap), runtimeState),
-        handoffState
-      ))
-      .filter(Boolean)
-      .map(buildGraphicsMismatchRecord)
-      .filter(Boolean);
+    const [rejected, approved] = await Promise.all([getReviewedPigGraphicsRecords("REJECT"), getReviewedPigGraphicsRecords("APPROVE")]);
+    let records = rejected.map(buildGraphicsMismatchRecord).filter(Boolean)
+      .filter(record => !approved.some(replacement =>
+        replacement.graphicsRequestId === record.graphicsRequestId
+        && replacement.pigCompletionId !== record.pigCompletionId
+        && record.textHash && replacement.textHash === record.textHash
+        && Date.parse(replacement.completedAt) > Date.parse(record.completedAt)
+      ));
 
     if (cleanSheetWhitespace(filterMode).toLowerCase() === "current_titles") {
       const allowed = await getReviewQueueIncludeSet();
