@@ -8680,6 +8680,10 @@ function validateGraphicsQcBatch(updates) {
     const storageTarget = cleanSheetWhitespace(update?.storageTarget).toLowerCase().replace(/^sheet_cleanup$/, "cleanup_sheet");
     const completionId = cleanSheetWhitespace(update?.pigCompletionId);
     const requestId = cleanSheetWhitespace(update?.graphicsRequestId);
+    const replacementDecision = cleanSheetWhitespace(update?.qcDecision).toLowerCase();
+    if (["replace", "replace_here"].includes(replacementDecision) && storageTarget !== "pig_sheet") {
+      throw new Error("Replacement graphics currently only work for returned P.I.G. graphics. No decisions were saved.");
+    }
     const rowNumber = Number(update?.sheetRow);
     if (!["firestore", "pig_sheet", "cleanup_sheet"].includes(storageTarget) || !requestId || !normalizeGraphicsQcDecision(update?.qcDecision)) {
       throw new Error("Every QC decision needs a valid queue, request identity and decision. Refresh the queue before retrying.");
@@ -8760,7 +8764,7 @@ async function saveGraphicsQcToSheets(updates) {
     if (!rowNumber) continue;
 
     const replacementDecision = String(update?.qcDecision || "").trim().toLowerCase();
-    if (replacementDecision === "replace") {
+    if (replacementDecision === "replace" || replacementDecision === "replace_here") {
       if (cleanSheetWhitespace(update?.storageTarget).toLowerCase() !== "pig_sheet") {
         throw new Error("Replacement graphics currently only work for returned P.I.G. graphics.");
       }
