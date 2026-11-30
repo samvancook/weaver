@@ -2859,16 +2859,19 @@ def rebuild_graphics_qc_queue_cards(connection: Any) -> dict[str, Any]:
     return {"ok": True, "written": len(records)}
 
 
-def get_pending_graphics_qc_records(connection: Any, include_cleanup: bool = False) -> list[dict[str, Any]]:
+def get_pending_graphics_qc_records(connection: Any, include_cleanup: bool = False, include_reviewed: bool = False) -> list[dict[str, Any]]:
     if not is_firestore_ledger(connection):
         raise RuntimeError("Pending Graphics QC read model requires Firestore")
     return sorted(
         [
             {key: value for key, value in record.items() if key not in {"isPendingQc", "updatedAt"}}
-            for record in connection.query_raw_documents(
-                FIRESTORE_GRAPHICS_QC_QUEUE_COLLECTION,
-                "isPendingQc",
-                True,
+            for record in (
+                connection.list_raw_documents(FIRESTORE_GRAPHICS_QC_QUEUE_COLLECTION)
+                if include_reviewed else connection.query_raw_documents(
+                    FIRESTORE_GRAPHICS_QC_QUEUE_COLLECTION,
+                    "isPendingQc",
+                    True,
+                )
             )
             if include_cleanup or str(record.get("storageTarget") or "").lower() != "cleanup_sheet"
         ],

@@ -4362,7 +4362,7 @@ function updateGraphicsModuleTitle() {
     : "Graphics QC";
   setElementForcedHidden(elements.graphicsOpsPanel, !isOpsHandoff);
   setElementForcedHidden(elements.videoProgressManagement, false);
-  setElementForcedHidden(elements.graphicsModeField, !isOpsView);
+  setElementForcedHidden(elements.graphicsModeField, false);
   setElementForcedHidden(elements.graphicsFilterField, isOpsView);
   setElementForcedHidden(elements.graphicsReleaseCatalogField, isOpsView);
   setElementForcedHidden(elements.graphicsMainHint, isOpsView);
@@ -5253,6 +5253,13 @@ function renderGraphicsRecords(records) {
 
   elements.graphicsList.innerHTML = "";
 
+  if (getSelectedGraphicsMode() === "mismatch") {
+    const hint = document.createElement("p");
+    hint.className = "hint";
+    hint.textContent = "These graphics were rejected because the image and content do not match. This is a review list, not an automatic re-pairing action. Keep the original evidence; the producer must return the correct graphic under the original request for fresh QC.";
+    elements.graphicsList.appendChild(hint);
+  }
+
   if (getSelectedGraphicsMode() === "coverage" && coverage) {
     elements.graphicsList.appendChild(buildCoverageCard(coverage));
     return;
@@ -5599,6 +5606,7 @@ function buildGraphicsReworkCard(record) {
 }
 
 async function submitGraphicsReworkRequests() {
+  if (isSaving) return;
   const note = document.getElementById("graphics-rework-note")?.value?.trim() || "";
   const selectedRecords = Array.from(elements.graphicsList?.querySelectorAll(".excerpt-card") || [])
     .filter(card => card.querySelector(".graphics-rework-checkbox:checked"))
@@ -5621,6 +5629,10 @@ async function submitGraphicsReworkRequests() {
     return;
   }
 
+  const button = document.getElementById("submit-graphics-rework");
+  let acknowledged = false;
+  setSubmitState(true, "Requesting revision...");
+  if (button) button.disabled = true;
   try {
     setStatus(`Sending ${selectedRecords.length} approved graphic${selectedRecords.length === 1 ? "" : "s"} back to P.I.G....`);
     const response = await adminFetch("/api/graphics/rework-request", {
@@ -5632,6 +5644,13 @@ async function submitGraphicsReworkRequests() {
     if (!response.ok || !result.ok) {
       throw new Error(result.error || `/api/graphics/rework-request returned ${response.status}`);
     }
+    if (!Array.isArray(result.requests) || result.requests.length !== selectedRecords.length
+        || selectedRecords.some(selected => !result.requests.some(saved =>
+          (saved.sourceCompletionId || saved.sourcePayload?.sourceCompletionId) === selected.pigCompletionId))
+        || Number(result.createdCount || 0) + Number(result.existingCount || 0) !== selectedRecords.length) {
+      throw new Error("Revision requests were not fully acknowledged. Some may have saved; refresh before retrying.");
+    }
+    acknowledged = true;
     await loadGraphicsBooks({ preserveSelection: false });
     if (elements.graphicsBookSelect?.value) {
       await loadGraphicsRecords();
@@ -5641,9 +5660,14 @@ async function submitGraphicsReworkRequests() {
       currentGraphicsAssetMatches = new Map();
       renderGraphicsRecords([], null);
     }
-    setStatus(`Sent ${Number(result.createdCount || 0)} approved graphic${Number(result.createdCount || 0) === 1 ? "" : "s"} back to P.I.G. for rework.`);
+    setStatus(`Created ${Number(result.createdCount || 0)} revision request(s); ${Number(result.existingCount || 0)} already existed. Original approvals stay in history.`);
   } catch (error) {
-    setStatus(`Graphics rework request failed: ${error.message}`);
+    setStatus(acknowledged
+      ? `Revision requests confirmed. Refresh failed: ${error.message}. Do not resubmit; refresh the queue.`
+      : `Revision request not confirmed: ${error.message}. Check the queue before retrying.`);
+  } finally {
+    setSubmitState(false);
+    if (button) button.disabled = false;
   }
 }
 

@@ -20,6 +20,9 @@ from weaver_runtime_db import (
     FIRESTORE_EXCERPT_RECORDS_COLLECTION,
     FIRESTORE_GRAPHICS_COMPLETIONS_COLLECTION,
     FIRESTORE_GRAPHICS_QC_QUEUE_COLLECTION,
+    FIRESTORE_COLLECTION,
+    is_firestore_ledger,
+    normalize_handoff_record,
     connect_firestore_ledger,
     connect_runtime_db,
     ensure_runtime_schema,
@@ -1505,6 +1508,30 @@ def upsert_handoff_requests(connection, payload: dict[str, Any]) -> dict[str, An
     requests = payload.get("requests") or []
     if payload.get("request"):
         requests = [payload["request"]]
+    if payload.get("createManualReworkOnly"):
+        if not is_firestore_ledger(connection):
+            raise ValueError("Manual rework creation requires the authoritative Firestore ledger")
+        # Validate the entire batch before creating anything. A repeat must never
+        # reset a claimed, completed or rejected revision back to requested.
+        for request in requests:
+            completion_id = normalize_text(request.get("sourceCompletionId"))
+            if (not completion_id or request.get("sourceSystem") != "weaver_manual_rework"
+                    or request.get("graphicsRequestId") != f"manual-rework:{completion_id}"
+                    or request.get("contentType") not in {"QI", "FPI"}
+                    or not normalize_text(request.get("requestedChanges"))
+                    or not request.get("originalGraphicsRequestId")
+                    or not request.get("sourcePayload")):
+                raise ValueError("Invalid manual graphics revision request")
+        records, created_count = [], 0
+        for request in requests:
+            record = normalize_handoff_record({**request, "createdAt": utc_now_iso(), "updatedAt": utc_now_iso()})
+            created = connection.create_raw_document_if_absent(FIRESTORE_COLLECTION, record["graphicsRequestId"], record)
+            saved = created or get_graphics_handoff(connection, record["graphicsRequestId"])
+            if not saved:
+                raise RuntimeError("Manual revision acknowledgment missing; inspect existing request before retrying")
+            records.append(saved)
+            created_count += int(created is not None)
+        return {"ok": True, "records": records, "count": len(records), "createdCount": created_count}
     records = [upsert_graphics_handoff_request(connection, request) for request in requests]
     return {"ok": True, "records": records, "count": len(records)}
 
@@ -1558,6 +1585,12 @@ def fetch_handoff_request(connection, payload: dict[str, Any]) -> dict[str, Any]
 
 
 def fetch_handoff_requests(connection, payload: dict[str, Any]) -> dict[str, Any]:
+    if payload.get("manualReworkHistory"):
+        if is_firestore_ledger(connection):
+            records = connection.query_raw_documents(FIRESTORE_COLLECTION, "sourceSystem", "weaver_manual_rework")
+        else:
+            raise ValueError("Manual revision history requires the authoritative Firestore ledger")
+        return {"ok": True, "records": records, "count": len(records)}
     request_ids = [
         normalize_text(value)
         for value in (payload.get("graphicsRequestIds") or payload.get("requestIds") or [])
@@ -2498,6 +2531,7 @@ def main() -> int:
             records = get_pending_graphics_qc_records(
                 connection,
                 include_cleanup=bool(payload.get("includeCleanup")),
+                include_reviewed=bool(payload.get("includeReviewed")),
             )
             result = {"ok": True, "records": records, "count": len(records)}
         elif action == "rebuild_graphics_qc_queue":
