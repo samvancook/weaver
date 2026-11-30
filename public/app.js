@@ -6490,6 +6490,7 @@ function buildGraphicsCard(record) {
   const rawAssetPreviewUrl = record.assetPreviewUrl || record.previousAssetPreviewUrl || "";
   const assetPreviewUrl = normalizeGraphicsPreviewUrl(rawAssetPreviewUrl || assetLinkUrl, assetLinkUrl || rawAssetPreviewUrl) || buildGraphicsPreviewUrl(assetMatch);
   const isQcMode = ["qc", "cleanup"].includes(getSelectedGraphicsMode());
+  const canReplaceHere = card.dataset.storageTarget === "pig_sheet";
   const isMismatchMode = getSelectedGraphicsMode() === "mismatch";
   const isHandoffMode = getSelectedGraphicsMode() === "handoff";
   const isCoverageNeedsMode = getSelectedGraphicsMode() === "coverage_needs";
@@ -6576,8 +6577,9 @@ function buildGraphicsCard(record) {
         <legend>QC decision</legend>
         <label><input type="radio" name="graphics-qc-${escapeAttribute(record.recordId || String(record.sheetRow || ""))}" value="approve" ${currentQcDecision === "approve" ? "checked" : ""}> Approve</label>
         <label><input type="radio" name="graphics-qc-${escapeAttribute(record.recordId || String(record.sheetRow || ""))}" value="reject" ${currentQcDecision === "reject" ? "checked" : ""}> Reject</label>
-        <label><input type="radio" name="graphics-qc-${escapeAttribute(record.recordId || String(record.sheetRow || ""))}" value="replace" ${currentQcDecision === "replace" ? "checked" : ""}> Replace here</label>
+        ${canReplaceHere ? `<label><input type="radio" name="graphics-qc-${escapeAttribute(record.recordId || String(record.sheetRow || ""))}" value="replace" ${currentQcDecision === "replace" ? "checked" : ""}> Replace here</label>` : ""}
       </fieldset>
+      ${canReplaceHere ? "" : '<p class="hint">Direct replacement is unavailable for this queue. To request a revision or flag the wrong graphic, choose Reject and the appropriate reason.</p>'}
       <div class="graphics-qc-details" ${currentQcDecision === "reject" ? "" : "hidden"}>
         <label class="field">
           <span>Reject reason</span>
@@ -6598,13 +6600,13 @@ function buildGraphicsCard(record) {
           </select>
         </label>
       </div>
-      <div class="graphics-qc-replacement" ${currentQcDecision === "replace" ? "" : "hidden"}>
+      ${canReplaceHere ? `<div class="graphics-qc-replacement" ${currentQcDecision === "replace" ? "" : "hidden"}>
         <label class="field">
           <span>Replacement graphic Drive link</span>
           <input class="graphics-qc-replacement-url" type="url" value="" placeholder="https://drive.google.com/file/d/...">
         </label>
         <p class="hint">Use a Google Drive image file link or a Drive folder link. If you use a folder, Weaver will choose the best-matching image for this card and send it forward to Poetry Please.</p>
-      </div>
+      </div>` : ""}
       <label class="field">
         <span>QC note</span>
         <textarea class="graphics-qc-note" rows="3" placeholder="Required for mismatched graphics. Required for correct-and-recreate metadata fixes and aesthetic 'other'." data-default-note="${escapeAttribute(defaultQcNote)}">${escapeHtml(qcDetailText || defaultQcNote)}</textarea>

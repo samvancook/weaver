@@ -67,3 +67,56 @@ test('QC preflight rejects malformed and duplicate targets before any service ca
   const normalized=c.validateGraphicsQcBatch([{...update(),storageTarget:'sheet_cleanup',sheetRow:2}]);
   assert.equal(normalized[0].storageTarget,'cleanup_sheet');
 });
+
+test('unsupported replacements reject the whole batch before any service or approval write', async () => {
+  const calls = [];
+  const c = vm.createContext({
+    Set, Number, String, Error, cleanSheetWhitespace: v => String(v || '').trim(),
+    ensurePigCompletedGraphicsSheetServer: async () => calls.push('sheet'),
+    ensureCleanupQcColumnsServer: async () => calls.push('cleanup'),
+    hydrateApprovedFirestoreGraphicRecord: async () => calls.push('approve'),
+  });
+  vm.runInContext(fn(server, 'normalizeGraphicsQcDecision') + fn(server, 'validateGraphicsQcBatch') + fn(server, 'saveGraphicsQcToSheets'), c);
+  for (const storageTarget of ['firestore', 'cleanup_sheet', 'sheet_cleanup']) {
+    for (const qcDecision of ['replace', 'replace_here', ' REPLACE ']) {
+      await assert.rejects(c.saveGraphicsQcToSheets([
+        {...update('valid-first'), storageTarget: 'pig_sheet', sheetRow: 2},
+        {...update('unsupported'), storageTarget, sheetRow: 3, qcDecision, replacementAssetUrl: 'https://drive.google.com/file/d/example/view'},
+      ]), /Replacement graphics currently only work.*No decisions were saved/);
+      assert.deepEqual(calls, []);
+    }
+  }
+  for (const qcDecision of ['replace', 'replace_here']) {
+    const accepted = c.validateGraphicsQcBatch([{...update(), storageTarget: 'pig_sheet', sheetRow: 2, qcDecision}]);
+    assert.equal(accepted[0].qcDecision, qcDecision);
+  }
+});
+
+test('QC cards offer replacement controls only for the supported returned-PIG queue', () => {
+  const c = vm.createContext({
+    document: {createElement: () => ({dataset: {}, querySelector: () => null, querySelectorAll: () => []})},
+    CSS: {escape: x => x}, currentGraphicsAssetMatches: new Map(),
+    getSelectedGraphicsMode: () => 'qc', normalizeApprovalForCompare: () => '',
+    countWordsFromText: () => 0, normalizeGraphicsPreviewUrl: () => '', buildGraphicsPreviewUrl: () => '',
+    escapeHtml: x => String(x), escapeAttribute: x => String(x), getWordCountBadgeClass: () => '',
+    GRAPHICS_QC_DEFAULT_NOTES: {}, GRAPHICS_QC_REJECT_REASON_OPTIONS: [],
+    GRAPHICS_QC_METADATA_OPTIONS: [], GRAPHICS_QC_AESTHETIC_OPTIONS: [],
+    renderGraphicsQcOptions: () => '', parseGraphicsQcStructuredNote: () => ({}),
+    getGraphicsQcRejectReasonFromLegacyDecision: () => '',
+  });
+  vm.runInContext(fn(app, 'normalizeGraphicsQcDecisionClient') + fn(app, 'buildGraphicsCard'), c);
+  for (const storageTarget of ['firestore', 'cleanup_sheet', 'sheet_cleanup', undefined, 'pig_sheet']) {
+    const html = c.buildGraphicsCard({...update(), storageTarget}).innerHTML;
+    assert.match(html, /value="approve"/);
+    assert.match(html, /value="reject"/);
+    if (storageTarget === 'pig_sheet') {
+      assert.match(html, /value="replace"/);
+      assert.match(html, /class="graphics-qc-replacement-url"/);
+      assert.doesNotMatch(html, /Direct replacement is unavailable/);
+    } else {
+      assert.doesNotMatch(html, /value="replace"/);
+      assert.doesNotMatch(html, /class="graphics-qc-replacement-url"/);
+      assert.match(html, /Direct replacement is unavailable/);
+    }
+  }
+});
