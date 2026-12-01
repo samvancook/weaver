@@ -72,3 +72,8 @@ A confirmed operation followed by a failed refresh keeps the confirmed result
 visible and asks for a refresh, not resubmission. A lost response is reported as
 unconfirmed: inspect the exact record before retrying. No automatic retry is
 performed by these controls.
+
+Required QC notes must contain the repair instructions themselves. Generated
+reason labels and default explanatory text do not satisfy the existing note
+requirement for a mismatch, a metadata fix or an aesthetic Other choice. Named
+aesthetic choices and Final reject keep their existing note requirements.

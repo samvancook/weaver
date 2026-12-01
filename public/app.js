@@ -6762,7 +6762,8 @@ function collectGraphicsQcUpdates() {
     const metadataIssue = card.querySelector(".graphics-qc-metadata")?.value || "";
     const aestheticIssue = card.querySelector(".graphics-qc-aesthetic")?.value || "";
     const replacementAssetUrl = card.querySelector(".graphics-qc-replacement-url")?.value?.trim() || "";
-    const qcDetailText = card.querySelector(".graphics-qc-note")?.value?.trim() || "";
+    const enteredDetail = card.querySelector(".graphics-qc-note")?.value?.trim() || "";
+    const qcDetailText = Object.values(GRAPHICS_QC_DEFAULT_NOTES).includes(enteredDetail) ? "" : enteredDetail;
     const qcNote = buildGraphicsQcNotePayload(qcDecision, rejectReason, metadataIssue, aestheticIssue, qcDetailText);
     return {
       recordId,
@@ -6786,6 +6787,7 @@ function collectGraphicsQcUpdates() {
       aestheticIssue,
       replacementAssetUrl,
       qcDecision,
+      qcDetailText,
       qcNote
     };
   });
@@ -6835,13 +6837,13 @@ async function submitGraphicsQc() {
     (
       update.qcDecision === "reject" &&
       (
-        (update.rejectReason === "mismatched_graphic" && !update.qcNote) ||
+        (update.rejectReason === "mismatched_graphic" && !update.qcDetailText) ||
         (
           update.rejectReason === "correct_and_recreate" &&
           (
             (!update.metadataIssue && !update.aestheticIssue) ||
-            (update.metadataIssue && !update.qcNote) ||
-            (update.aestheticIssue === "other" && !update.qcNote)
+            (update.metadataIssue && !update.qcDetailText) ||
+            (update.aestheticIssue === "other" && !update.qcDetailText)
           )
         )
       )
