@@ -4763,6 +4763,7 @@ async function loadGraphicsBooks(options = {}) {
     if (loadSequence === graphicsBooksLoadSequence) {
       setStatus(`Graphics book load failed: ${error.message}`);
     }
+    if (options.throwOnError) throw error;
   }
 }
 
@@ -4877,7 +4878,7 @@ async function retryOneExcerptHandoff() {
   }
 }
 
-async function loadGraphicsRecords() {
+async function loadGraphicsRecords({ throwOnError = false } = {}) {
   const mode = getSelectedGraphicsMode();
   const bookKey = elements.graphicsBookSelect?.value || "";
   if (!bookKey && !["stalled_recovery", "repair_requests"].includes(mode)) {
@@ -4955,6 +4956,7 @@ async function loadGraphicsRecords() {
     if (loadSequence === graphicsRecordsLoadSequence) {
       setStatus(`Graphics record load failed: ${error.message}`);
     }
+    if (throwOnError) throw error;
   }
 }
 
@@ -5323,6 +5325,8 @@ function renderGraphicsRecords(records) {
       deliver.className = "button button--secondary";
       deliver.textContent = "Deliver approved card metadata";
       deliver.addEventListener("click", async () => {
+        if (isSaving) return;
+        setSubmitState(true);
         deliver.disabled = true;
         try {
           const payload = buildApprovedCardMetadataDelivery(record);
@@ -5335,7 +5339,7 @@ function renderGraphicsRecords(records) {
           }
           setStatus(`Approved card metadata delivered for ${record.pigCompletionId}.`);
         } catch (error) { setStatus(`Card metadata delivery failed: ${error.message}`); }
-        finally { deliver.disabled = false; }
+        finally { setSubmitState(false); deliver.disabled = false; }
       });
       card.append(deliver);
     }
@@ -5413,11 +5417,14 @@ function buildPoetryPleaseRepairCard(record) {
 }
 
 async function syncPoetryPleaseRepairCanary(repairRequestId) {
+  if (isSaving) return;
   const exactId = String(repairRequestId || "").trim();
   if (!exactId) {
     setStatus("Enter the exact Poetry Please repair request ID before syncing.");
     return;
   }
+  let confirmedMessage = "";
+  setSubmitState(true);
   try {
     setStatus(`Syncing Poetry Please repair ${exactId}...`);
     const response = await adminFetch("/api/repair-requests/sync", {
@@ -5429,7 +5436,6 @@ async function syncPoetryPleaseRepairCanary(repairRequestId) {
     if (!response.ok || !result.ok) {
       throw new Error(result.error || result.errors?.[0]?.error || `/api/repair-requests/sync returned ${response.status}`);
     }
-    await loadGraphicsRecords();
     const reconciliation = result.reconciliation || {};
     const reconciliationIssueCount = [
       "returnedMissingReplacementMetadata",
@@ -5437,15 +5443,24 @@ async function syncPoetryPleaseRepairCanary(repairRequestId) {
       "weaverResolvedPoetryPleasePending",
       "replacementAssetUnavailable"
     ].reduce((count, key) => count + (Array.isArray(reconciliation[key]) ? reconciliation[key].length : 0), 0);
-    setStatus(
+    confirmedMessage = (
       `Repair sync: created ${Number(result.createdCount || 0)}, updated ${Number(result.updatedCount || 0)}, duplicate ${Number(result.duplicateCount || 0)}, blocked ${Number(result.blockedCount || 0)}, errors ${Number(result.errorCount || 0)}. Reconciliation: checked ${Number(reconciliation.checkedCount || 0)}, resolved ${Number(reconciliation.resolvedCount || 0)}, reopened ${Number(reconciliation.reopenedCount || 0)}, issues ${reconciliationIssueCount}, errors ${Number(reconciliation.errorCount || 0)}.`
     );
+    await loadGraphicsRecords({ throwOnError: true });
+    setStatus(confirmedMessage);
   } catch (error) {
-    setStatus(`Poetry Please repair sync failed: ${error.message}`);
+    setStatus(confirmedMessage
+      ? `${confirmedMessage} Refresh failed: ${error.message}. Do not resubmit; refresh the queue.`
+      : `Poetry Please repair sync not confirmed: ${error.message}. Some changes may already be saved. No automatic retry was made; check the exact record before retrying.`);
+  } finally {
+    setSubmitState(false);
   }
 }
 
 async function retryPoetryPleaseRepairStatus(repairRequestId) {
+  if (isSaving) return;
+  let confirmedMessage = "";
+  setSubmitState(true);
   try {
     setStatus(`Retrying Poetry Please status for ${repairRequestId}...`);
     const response = await adminFetch(`/api/repair-requests/${encodeURIComponent(repairRequestId)}/retry-status`, {
@@ -5455,10 +5470,15 @@ async function retryPoetryPleaseRepairStatus(repairRequestId) {
     if (!response.ok || !result.ok) {
       throw new Error(result.error || `/retry-status returned ${response.status}`);
     }
-    await loadGraphicsRecords();
+    confirmedMessage = `Poetry Please repair ${repairRequestId} is ${result.status}.`;
+    await loadGraphicsRecords({ throwOnError: true });
     setStatus(`Poetry Please repair ${repairRequestId} is ${result.status}.`);
   } catch (error) {
-    setStatus(`Repair status retry failed: ${error.message}`);
+    setStatus(confirmedMessage
+      ? `${confirmedMessage} Refresh failed: ${error.message}. Do not resubmit; refresh the queue.`
+      : `Repair status retry not confirmed: ${error.message}. Some changes may already be saved. No automatic retry was made; check the exact record before retrying.`);
+  } finally {
+    setSubmitState(false);
   }
 }
 
@@ -5535,11 +5555,14 @@ function buildStalledPigRecoveryCard(record) {
 }
 
 async function applyStalledPigRecovery(records) {
+  if (isSaving) return;
   if (!records.length) return;
   if (!window.confirm(`Return these ${records.length} canonical request${records.length === 1 ? "" : "s"} to the P.I.G. queue?`)) {
     return;
   }
   const windowDates = getStalledRecoveryWindow();
+  let confirmedMessage = "";
+  setSubmitState(true);
   try {
     setStatus(`Returning ${records.length} stalled request${records.length === 1 ? "" : "s"} to P.I.G....`);
     const response = await adminFetch("/api/graphics/stalled-pig-recovery", {
@@ -5556,10 +5579,15 @@ async function applyStalledPigRecovery(records) {
     if (!response.ok || !result.ok) {
       throw new Error(result.error || `/api/graphics/stalled-pig-recovery returned ${response.status}`);
     }
-    await loadGraphicsRecords();
+    confirmedMessage = `Returned ${Number(result.repairedCount || 0)} canonical requests to P.I.G.`;
+    await loadGraphicsRecords({ throwOnError: true });
     setStatus(`Returned ${Number(result.repairedCount || 0)} canonical request${Number(result.repairedCount || 0) === 1 ? "" : "s"} to P.I.G.`);
   } catch (error) {
-    setStatus(`Stalled P.I.G. recovery failed: ${error.message}`);
+    setStatus(confirmedMessage
+      ? `${confirmedMessage} Refresh failed: ${error.message}. Do not resubmit; refresh the queue.`
+      : `Stalled P.I.G. recovery not confirmed: ${error.message}. Some changes may already be saved. No automatic retry was made; check the exact record before retrying.`);
+  } finally {
+    setSubmitState(false);
   }
 }
 
@@ -5652,9 +5680,9 @@ async function submitGraphicsReworkRequests() {
       throw new Error("Revision requests were not fully acknowledged. Some may have saved; refresh before retrying.");
     }
     acknowledged = true;
-    await loadGraphicsBooks({ preserveSelection: false });
+    await loadGraphicsBooks({ preserveSelection: false, throwOnError: true });
     if (elements.graphicsBookSelect?.value) {
-      await loadGraphicsRecords();
+      await loadGraphicsRecords({ throwOnError: true });
     } else {
       currentGraphicsRecords = [];
       currentGraphicsCoverage = null;
@@ -5736,6 +5764,7 @@ function buildGraphicsHandoffRetryCard(record) {
 }
 
 async function submitGraphicsHandoffRetries() {
+  if (isSaving) return;
   const selectedRecords = Array.from(elements.graphicsList?.querySelectorAll(".excerpt-card") || [])
     .filter(card => card.querySelector(".graphics-handoff-retry-checkbox:checked"))
     .map(card => ({
@@ -5762,6 +5791,8 @@ async function submitGraphicsHandoffRetries() {
     return;
   }
 
+  let confirmedMessage = "";
+  setSubmitState(true);
   try {
     setStatus(`Retrying ${selectedRecords.length} failed graphics handoff${selectedRecords.length === 1 ? "" : "s"}...`);
     const response = await adminFetch("/api/graphics/handoffs/retry", {
@@ -5775,9 +5806,10 @@ async function submitGraphicsHandoffRetries() {
     }
     const handoff = result.poetryPlease || {};
     const suffix = handoff.ok ? "" : ` Poetry Please still needs attention: ${handoff.error || handoff.reason || "handoff_failed"}.`;
-    await loadGraphicsBooks({ preserveSelection: false });
+    confirmedMessage = `Retried ${Number(result.retriedCount || 0)} failed graphics handoffs.${suffix}`;
+    await loadGraphicsBooks({ preserveSelection: false, throwOnError: true });
     if (elements.graphicsBookSelect?.value) {
-      await loadGraphicsRecords();
+      await loadGraphicsRecords({ throwOnError: true });
     } else {
       currentGraphicsRecords = [];
       currentGraphicsCoverage = null;
@@ -5786,7 +5818,11 @@ async function submitGraphicsHandoffRetries() {
     }
     setStatus(`Retried ${Number(result.retriedCount || 0)} failed graphics handoff${Number(result.retriedCount || 0) === 1 ? "" : "s"}.${suffix}`);
   } catch (error) {
-    setStatus(`Graphics handoff retry failed: ${error.message}`);
+    setStatus(confirmedMessage
+      ? `${confirmedMessage} Refresh failed: ${error.message}. Do not resubmit; refresh the queue.`
+      : `Graphics handoff retry not confirmed: ${error.message}. Some changes may already be saved. No automatic retry was made; check the exact record before retrying.`);
+  } finally {
+    setSubmitState(false);
   }
 }
 
@@ -6855,14 +6891,14 @@ async function submitGraphicsQc() {
     currentGraphicsRecords = currentGraphicsRecords.filter(record => !savedRecordIds.has(record.recordId));
     renderGraphicsRecords(currentGraphicsRecords);
     applyOptimisticGraphicsBookCountUpdate(removedGraphicsRecords);
-    await loadGraphicsBooks();
+    await loadGraphicsBooks({ throwOnError: true });
     if (elements.graphicsBookSelect?.value) {
-      await loadGraphicsRecords();
+      await loadGraphicsRecords({ throwOnError: true });
       if (qcSweepMode) {
         await wait(1200);
-        await loadGraphicsBooks();
+        await loadGraphicsBooks({ throwOnError: true });
         if (elements.graphicsBookSelect?.value) {
-          await loadGraphicsRecords();
+          await loadGraphicsRecords({ throwOnError: true });
         }
       }
     } else {

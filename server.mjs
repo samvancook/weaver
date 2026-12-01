@@ -2079,7 +2079,7 @@ async function readPigCompletedGraphicsRows() {
   return fetchSheetValuesServer(range);
 }
 
-async function getRuntimeGraphicsState(completionIds = []) {
+async function getRuntimeGraphicsState(completionIds = [], { required = false } = {}) {
   const ids = Array.isArray(completionIds)
     ? completionIds.map(value => cleanSheetWhitespace(value)).filter(Boolean)
     : [];
@@ -2088,11 +2088,13 @@ async function getRuntimeGraphicsState(completionIds = []) {
   }
   try {
     const result = await syncWeaverRuntimeDb("get_graphics_state", { completionIds: ids });
+    if (required && !result?.ok) throw new Error(result?.error || "Current graphics state could not be verified");
     return {
       qc_reviews: result?.qc_reviews || {},
       handoffs: result?.handoffs || {}
     };
-  } catch {
+  } catch (error) {
+    if (required) throw error;
     return { qc_reviews: {}, handoffs: {} };
   }
 }
@@ -5062,10 +5064,10 @@ async function getPoetryPleaseApprovedGraphicBooks() {
   return summarizeBooks(records.map(record => ({ bookTitle: record.book })));
 }
 
-async function getReviewedPigGraphicsRecords(decision) {
+async function getReviewedPigGraphicsRecords(decision, { requireCurrentState = false } = {}) {
   const rows = await readPigCompletedGraphicsRows();
   const canonicalBookAuthorMap = await getCanonicalGraphicsBookAuthorMap();
-  const runtimeState = await getRuntimeGraphicsState(rows.map(row => row[PIG_COMPLETION_COLUMNS.completionId - 1]));
+  const runtimeState = await getRuntimeGraphicsState(rows.map(row => row[PIG_COMPLETION_COLUMNS.completionId - 1]), { required: requireCurrentState });
   const handoffState = await getRuntimeGraphicsHandoffState(rows.map(row => cleanSheetWhitespace(row[PIG_COMPLETION_COLUMNS.requestId - 1])));
   const records = rows.map((row, index) => overlayRuntimeHandoffState(
     overlayRuntimeGraphicsState(buildPigQcRecordFromSheetRow(row, index, canonicalBookAuthorMap), runtimeState), handoffState
@@ -5788,17 +5790,29 @@ async function handoffApprovedGraphicsToPoetryPlease(records = []) {
 }
 
 async function retryFailedGraphicsHandoffs(records = []) {
-  const failedRecords = Array.isArray(records) ? records.filter(Boolean) : [];
-  if (!failedRecords.length) {
+  const selected = Array.isArray(records) ? records.filter(Boolean) : [];
+  if (!selected.length) {
     return { ok: true, skipped: true, reason: "no_records", retriedCount: 0 };
   }
-
-  const approvedRecords = failedRecords
-    .map(buildPoetryPleaseGraphicRecord)
-    .filter(Boolean);
-  if (!approvedRecords.length) {
-    return { ok: false, error: "No retryable approved graphics were selected." };
+  const ids = selected.map(record => cleanSheetWhitespace(record.pigCompletionId));
+  if (ids.some(id => !id) || new Set(ids).size !== ids.length) {
+    throw new Error("Select each exact approved completion only once. No handoffs were sent.");
   }
+  const current = await getReviewedPigGraphicsRecords("APPROVE", { requireCurrentState: true });
+  // Reload every approval and asset before sending anything. A stale card must
+  // not restore a rejected completion or supply replacement identity/media.
+  const failedRecords = selected.map(selection => {
+    const record = current.find(row => cleanSheetWhitespace(row.pigCompletionId) === cleanSheetWhitespace(selection.pigCompletionId)
+      && cleanSheetWhitespace(row.graphicsRequestId) === cleanSheetWhitespace(selection.graphicsRequestId)
+      && normalizeGraphicsQcDecision(row.graphicsQcDecision) === "APPROVE");
+    if (!record) throw new Error(`Completion ${selection.pigCompletionId} is no longer an approved graphic. Refresh before retrying.`);
+    return record;
+  });
+  const approvedRecords = failedRecords.map(record => {
+    const approved = buildPoetryPleaseGraphicRecord(record);
+    if (!approved) throw new Error(`Completion ${record.pigCompletionId} has no approved asset. No handoffs were sent.`);
+    return approved;
+  });
 
   let poetryPlease;
   try {
