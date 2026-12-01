@@ -7864,8 +7864,8 @@ function buildReviewWriteRanges(update) {
     return [];
   }
   const needsCorrection = reviewDecision === "NEEDS_CORRECTION";
-  const useForQi = isTruthyParam(update.useForQi || update.graphicsQi);
-  const useForInt = isTruthyParam(update.useForInt || update.photos);
+  const useForQi = reviewDecision === "ACCEPT" && isTruthyParam(update.useForQi || update.graphicsQi);
+  const useForInt = reviewDecision === "ACCEPT" && isTruthyParam(update.useForInt || update.photos);
   const correctedAuthor = String(update.correctedAuthor || "").trim();
   const correctedTitle = String(update.correctedTitle || "").trim();
   const correctedBookTitle = String(update.correctedBookTitle || "").trim();
@@ -7982,6 +7982,10 @@ function validateReviewBatchTargets(updates) {
         || !normalizeReviewDecisionValue(update?.reviewDecision || update?.approval)) {
       throw new Error("Invalid review target or decision. Refresh the queue before submitting; no decisions were written.");
     }
+    if (normalizeReviewDecisionValue(update.reviewDecision || update.approval) === "NEEDS_CORRECTION"
+        && !cleanSheetWhitespace(update.correctionNote)) {
+      throw new Error("Needs correction requires a correction note. No decisions were written.");
+    }
     if (rows.has(row) || id && ids.has(id)) {
       throw new Error("A review source occurs more than once in this batch; no decisions were written.");
     }
@@ -8054,7 +8058,7 @@ async function enrichAcceptedExcerptUpdate(update) {
   Object.defineProperty(normalized, "sourceIdentityBeforeSave", {
     value: [24, 25, 26, 27, 28].map(index => String(row[index] || "")), enumerable: false
   });
-  if (["ACCEPT_SKIP_GRAPHIC", "RETURN_TO_REVIEW"].includes(normalizeReviewDecisionValue(normalized.reviewDecision || normalized.approval))) {
+  if (normalizeReviewDecisionValue(normalized.reviewDecision || normalized.approval) !== "ACCEPT") {
     normalized.useForQi = normalized.graphicsQi = false;
     normalized.useForInt = normalized.photos = false;
   }
@@ -8063,16 +8067,22 @@ async function enrichAcceptedExcerptUpdate(update) {
   normalized.intakeMode = cleanSheetWhitespace(row[2]).toLowerCase() === "add a quote from a video" ? "video" : "book";
   normalized.mode = normalized.intakeMode;
   normalized.email = normalized.submittedBy = cleanSheetWhitespace(row[1]);
-  normalized.author = record.author || "";
-  normalized.title = record.title || "";
-  normalized.poemTitle = record.title || "";
-  normalized.bookTitle = record.bookTitle || "";
-  normalized.excerptText = record.excerptText || "";
+  for (const field of ["correctedAuthor", "correctedTitle", "correctedBookTitle", "correctedExcerpt"]) {
+    if (!Object.prototype.hasOwnProperty.call(normalized, field)) normalized[field] = record[field] || "";
+  }
+  normalized.author = record.rawAuthor ?? record.author ?? "";
+  normalized.title = normalized.poemTitle = record.rawTitle ?? record.title ?? "";
+  normalized.bookTitle = record.rawBookTitle ?? record.bookTitle ?? "";
+  normalized.excerptText = record.rawExcerptText ?? record.excerptText ?? "";
   normalized.poemKey = cleanSheetWhitespace(row[SHEET_SOURCE_CONFIG.columnMap.poemKey - 1]);
   normalized.contentType = normalizeExcerptContentType(normalized.contentType || noteMeta.contentType || record.contentType || "EXC");
-  const bookMeta = resolvePublishingBookMeta(normalized.bookTitle, normalized.bookTitle);
-  normalized.bookShortener = cleanSheetWhitespace(normalized.bookShortener) || noteMeta.bookShortener || cleanSheetWhitespace(record.bookShortener) || cleanSheetWhitespace(bookMeta?.bookShortener);
-  normalized.releaseCatalog = cleanSheetWhitespace(normalized.releaseCatalog) || noteMeta.releaseCatalog || cleanSheetWhitespace(record.releaseCatalog) || cleanSheetWhitespace(bookMeta?.releaseCatalog);
+  const effectiveBook = cleanSheetWhitespace(normalized.correctedBookTitle) || normalized.bookTitle;
+  const originalBook = Object.prototype.hasOwnProperty.call(record, "rawBookTitle")
+    ? cleanSheetWhitespace(record.rawBookTitle) : normalized.bookTitle;
+  const bookChanged = effectiveBook !== originalBook;
+  const bookMeta = resolvePublishingBookMeta(effectiveBook, effectiveBook);
+  normalized.bookShortener = (bookChanged ? "" : cleanSheetWhitespace(normalized.bookShortener) || noteMeta.bookShortener || cleanSheetWhitespace(record.bookShortener)) || cleanSheetWhitespace(bookMeta?.bookShortener);
+  normalized.releaseCatalog = (bookChanged ? "" : cleanSheetWhitespace(normalized.releaseCatalog) || noteMeta.releaseCatalog || cleanSheetWhitespace(record.releaseCatalog)) || cleanSheetWhitespace(bookMeta?.releaseCatalog);
   normalized.socialMediaHandle = cleanSheetWhitespace(normalized.socialMediaHandle || normalized.instagramHandle || normalized.igHandle)
     || noteMeta.socialMediaHandle
     || cleanSheetWhitespace(record.socialMediaHandle)
@@ -8096,7 +8106,7 @@ function buildAcceptedExcerptHandoff(update) {
 
   const sourceRow = parseInt(update?.sourceRow, 10);
   const sourceRecordId = String(update?.recordId || "").trim() || (sourceRow ? `weaver:row-${sourceRow}` : "");
-  const excerptText = String(update?.excerptText || "").trim();
+  const excerptText = String(update?.correctedExcerpt || update?.excerptText || "").trim();
   if (!sourceRecordId || !excerptText) {
     return null;
   }
@@ -8108,11 +8118,11 @@ function buildAcceptedExcerptHandoff(update) {
     contentType,
     sourceSystem: "weaver",
     sourceRecordId,
-    author: String(update?.author || "").trim(),
+    author: String(update?.correctedAuthor || update?.author || "").trim(),
     ...resolveExcerptPoemKey(update?.poemKey || update?.poem_key,
       update?.poemKeySource || update?.poem_key_source, excerptText),
-    bookTitle: String(update?.bookTitle || "").trim(),
-    poemTitle: String(update?.poemTitle || update?.title || "").trim(),
+    bookTitle: String(update?.correctedBookTitle || update?.bookTitle || "").trim(),
+    poemTitle: String(update?.correctedTitle || update?.poemTitle || update?.title || "").trim(),
     excerpt: excerptText,
     handoffStatus: "queued",
     handoffMode: "auto",
