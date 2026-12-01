@@ -48,3 +48,27 @@ returned-PIG sheet queue. Other queues show an explanation instead of the action
 or link field. The server rejects unsupported replacement requests before any
 batch writes, including requests from an older browser tab. This does not add
 replacement support to other queues or change their revision routes.
+
+## Delivery and operational recovery
+
+- **Poetry Please handoff** shows approved graphics and the separate delivery
+  status. Approval alone does not prove delivery. **Deliver approved card
+  metadata** sends the existing approved ordered card set; it is not a revision.
+- **Retry failed handoffs** retries delivery, not QC or production. Weaver reloads
+  the current saved approval, identity, assets and sheet row before sending.
+  A stale, rejected, missing or duplicated selection rejects the whole batch
+  before any send. Browser card metadata cannot replace the saved media.
+- **Recover stalled P.I.G. requests** previews the chosen date window. Recovery
+  returns eligible unfinished requests to production, preserving requests with
+  completions or QC. It does not approve content or retry PP delivery.
+- **Poetry Please repairs** tracks an existing receiver-origin repair. Syncing
+  the exact request and retrying its status are writes, separate from viewing
+  the list. The returned graphic still needs its normal QC decision.
+- **Needs graphics / Coverage needs / Coverage** are production or diagnostic
+  views. Their counts are not new editorial approvals or delivery receipts.
+
+The operational buttons ignore repeated clicks while a request is pending.
+A confirmed operation followed by a failed refresh keeps the confirmed result
+visible and asks for a refresh, not resubmission. A lost response is reported as
+unconfirmed: inspect the exact record before retrying. No automatic retry is
+performed by these controls.
