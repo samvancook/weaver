@@ -5216,7 +5216,8 @@ function renderCorrectionExcerpts(excerpts) {
     excerpts,
     elements.correctionList,
     elements.correctionExcerptCountBadge,
-    "No correction records remain for this selection."
+    "No correction records remain for this selection.",
+    { correctionMode: true }
   );
 }
 
@@ -5865,7 +5866,7 @@ function renderExcerptCollection(excerpts, container, countBadge, emptyMessage, 
 
     const cards = options.duplicatesAnnotated ? group.excerpts : annotateExactQueueDuplicates(group.excerpts);
     cards.forEach((excerpt, index) => {
-      section.appendChild(buildExcerptCard(excerpt, `${slugify(group.title)}-${index}`));
+      section.appendChild(buildExcerptCard(excerpt, `${slugify(group.title)}-${index}`, options.correctionMode === true));
     });
 
     container.appendChild(section);
@@ -6182,6 +6183,7 @@ function isStandardReviewExcerpt(excerpt) {
 function isExtraReviewRecord(record, providedValidation = null) {
   const validation = providedValidation || record.catalogValidation || null;
   const libraryMatch = validation?.libraryExcerptMatch || null;
+  if (!resolveExcerptDisplayAuthor(record, validation)) return true;
 
   if (!validation || !validation.status) {
     return true;
@@ -6294,7 +6296,7 @@ function annotateExactQueueDuplicates(excerpts, { includeTitle = false } = {}) {
   return excerpts;
 }
 
-function buildExcerptCard(excerpt, uniqueKey) {
+function buildExcerptCard(excerpt, uniqueKey, isCorrectionMode = false) {
   const card = document.createElement("article");
   card.className = "excerpt-card";
   card.dataset.sourceRow = excerpt.sourceRow;
@@ -6305,6 +6307,16 @@ function buildExcerptCard(excerpt, uniqueKey) {
     reviewDecision: excerpt.excerptReviewDecision || ""
   });
   card.dataset.queueDuplicateRows = JSON.stringify(excerpt.queueDuplicateRows || []);
+  card.dataset.correctionOverrides = JSON.stringify({
+    correctedAuthor: excerpt.correctedAuthor || "", correctedTitle: excerpt.correctedTitle || "",
+    correctedBookTitle: excerpt.correctedBookTitle || "", correctedExcerpt: excerpt.correctedExcerpt || ""
+  });
+  card.dataset.correctionDefaults = JSON.stringify({
+    correctedAuthor: excerpt.correctedAuthor || excerpt.author || "",
+    correctedTitle: excerpt.correctedTitle || excerpt.title || "",
+    correctedBookTitle: excerpt.correctedBookTitle || excerpt.bookTitle || "",
+    correctedExcerpt: excerpt.correctedExcerpt || excerpt.excerptText || ""
+  });
 
   const validation =
     currentValidationByRecordId.get(excerpt.recordId || String(excerpt.sourceRow)) || null;
@@ -6387,9 +6399,9 @@ function buildExcerptCard(excerpt, uniqueKey) {
       <label><input type="radio" name="approval-${uniqueKey}" value="accept_skip_graphic" ${currentDecision === "accept_skip_graphic" ? "checked" : ""}> Accept excerpt, skip graphic</label>
       <label><input type="radio" name="approval-${uniqueKey}" value="reject" ${currentDecision === "reject" ? "checked" : ""}> Reject</label>
       <label><input type="radio" name="approval-${uniqueKey}" value="needs_correction" ${currentDecision === "needs_correction" ? "checked" : ""}> Needs correction</label>
-      <label><input type="radio" name="approval-${uniqueKey}" value="" ${currentDecision === "" ? "checked" : ""}> ${currentModule === "corrections" ? "Return to review" : "No decision"}</label>
+      <label><input type="radio" name="approval-${uniqueKey}" value="" ${currentDecision === "" ? "checked" : ""}> ${isCorrectionMode ? "Return to review" : "No decision"}</label>
     </div>
-    <div class="correction-block ${currentDecision === "needs_correction" ? "correction-block--active" : ""}">
+    <div class="correction-block ${isCorrectionMode || currentDecision === "needs_correction" ? "correction-block--active" : ""}">
       <details class="correction-source">
         <summary>Original extracted values</summary>
         <div class="correction-source__grid">
@@ -6429,7 +6441,7 @@ function buildExcerptCard(excerpt, uniqueKey) {
 
   card.querySelectorAll(`input[name="approval-${uniqueKey}"]`).forEach(input => {
     input.addEventListener("change", () => {
-      const isCorrection = input.value === "needs_correction" && input.checked;
+      const isCorrection = isCorrectionMode || input.value === "needs_correction" && input.checked;
       const block = card.querySelector(".correction-block");
       if (block) {
         block.classList.toggle("correction-block--active", isCorrection);
@@ -7274,6 +7286,13 @@ function collectWeirdUpdates() {
 
 function collectUpdatesFromContainer(container) {
   return Array.from(container.querySelectorAll(".excerpt-card")).flatMap(card => {
+    const defaults = JSON.parse(card.dataset.correctionDefaults || "null");
+    const overrides = JSON.parse(card.dataset.correctionOverrides || "null");
+    const correctionValue = (selector, field) => {
+      const value = card.querySelector(selector)?.value || "";
+      // A prefilled source value is not a new durable correction.
+      return defaults && overrides && value === defaults[field] ? overrides[field] : value;
+    };
     const reviewDecision = card.querySelector('input[type="radio"]:checked')?.value || "";
     const sourceRow = Number(card.dataset.sourceRow);
     const validation =
@@ -7293,13 +7312,13 @@ function collectUpdatesFromContainer(container) {
       expectedSource: JSON.parse(card.dataset.reviewSource || "null"),
       reviewDecision,
       correctionNote: card.querySelector(".correction-note")?.value || "",
-      correctedAuthor: card.querySelector(".corrected-author")?.value || "",
-      correctedTitle: card.querySelector(".corrected-title")?.value || "",
-      correctedBookTitle: card.querySelector(".corrected-book-title")?.value || "",
-      correctedExcerpt: card.querySelector(".corrected-excerpt")?.value || "",
+      correctedAuthor: correctionValue(".corrected-author", "correctedAuthor"),
+      correctedTitle: correctionValue(".corrected-title", "correctedTitle"),
+      correctedBookTitle: correctionValue(".corrected-book-title", "correctedBookTitle"),
+      correctedExcerpt: correctionValue(".corrected-excerpt", "correctedExcerpt"),
       duplicateGroupId,
       useForQi: reviewDecision === "accept",
-      useForInt: reviewDecision === "accept_skip_graphic" ? false : card.dataset.currentUseForInt === "1"
+      useForInt: reviewDecision === "accept" && card.dataset.currentUseForInt === "1"
     };
 
     return [update];
@@ -7338,8 +7357,7 @@ function filterChangedUpdates(updates, excerpts) {
       normalizeCorrectionNote(update.correctedAuthor) !== normalizeCorrectionNote(current.correctedAuthor) ||
       normalizeCorrectionNote(update.correctedTitle) !== normalizeCorrectionNote(current.correctedTitle) ||
       normalizeCorrectionNote(update.correctedBookTitle) !== normalizeCorrectionNote(current.correctedBookTitle) ||
-      normalizeCorrectionNote(update.correctedExcerpt) !== normalizeCorrectionNote(current.correctedExcerpt) ||
-      Boolean(update.useForQi) !== Boolean(current.useForQi ?? current.useForGraphicsQi)
+      normalizeCorrectionNote(update.correctedExcerpt) !== normalizeCorrectionNote(current.correctedExcerpt)
     );
   });
 }
@@ -7545,7 +7563,9 @@ async function submitCorrections() {
     bookKey: elements.correctionBookSelect.value,
     reloadRequest: () => requestReviewApi("/api/review/corrections", { bookTitle: elements.correctionBookSelect.value }),
     afterSaveOptimistic: changedUpdates => {
-      const savedSourceRows = new Set(changedUpdates.map(update => Number(update.sourceRow)));
+      const savedSourceRows = new Set(changedUpdates
+        .filter(update => normalizeDecision(update.reviewDecision) !== "needs_correction")
+        .map(update => Number(update.sourceRow)));
       currentCorrectionExcerpts = currentCorrectionExcerpts.filter(excerpt => !savedSourceRows.has(Number(excerpt.sourceRow)));
       renderCorrectionExcerpts(currentCorrectionExcerpts);
       updateCorrectionBookOptionCount(elements.correctionBookSelect.value, -savedSourceRows.size);

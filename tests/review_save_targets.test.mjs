@@ -193,3 +193,27 @@ test('returned correction overrides appear in pending and approved reads while o
   const browser=h.context.buildPendingRecordFromSheetRow(cells,0);
   for(const key of ['title','author','bookTitle','excerptText','rawTitle','rawExcerptText'])assert.equal(browser[key],pending[key],key);
 });
+
+test('reject and correction saves clear both graphic-use flags on the server',async()=>{
+ for(const reviewDecision of ['reject','needs_correction']){
+  const h=harness();await h.context.saveSingleReviewToSheets({...update(),reviewDecision,correctionNote:'Needs punctuation repair',useForQi:true,graphicsQi:true,useForInt:true,photos:true});
+  assert.equal(h.rows.get(2)[34],'N');assert.equal(h.rows.get(2)[55],'');
+  const queued=h.calls.find(c=>c[0]==='queue')[1][0];assert.equal(queued.useForQi,false);assert.equal(queued.useForInt,false);
+ }
+});
+test('a missing correction note rejects the entire batch before any write',async()=>{
+ const h=harness();await assert.rejects(h.context.saveReviewsToSheets([update(),{...update(3),reviewDecision:'needs_correction',correctionNote:'  '}]),/requires a correction note/);
+ assert.ok(!h.calls.some(c=>['write','ledger','queue'].includes(c[0])));
+});
+test('reassigning a book uses its publishing metadata rather than carrying the old shortener and season',async()=>{
+ const h=harness();h.context.resolvePublishingBookMeta=book=>book==='Fixed book'?{bookShortener:'FIX',releaseCatalog:'Spring 2027'}:{};
+ const normalized=await h.context.enrichAcceptedExcerptUpdate({...update(),correctedBookTitle:'Fixed book',bookShortener:'OLD',releaseCatalog:'Fall 2026'});
+ assert.equal(normalized.bookShortener,'FIX');assert.equal(normalized.releaseCatalog,'Spring 2027');
+});
+test('omitted overrides are preserved and an explicitly cleared override reverts to the original source',async()=>{
+ const h=harness();h.context.buildPendingRecordFromSheetRow=()=>({recordId:'source-2',author:'Prior override',title:'Prior title',bookTitle:'Prior book',excerptText:'Prior words',rawAuthor:'Poet',rawTitle:'Poem',rawBookTitle:'Book',rawExcerptText:'Original excerpt',correctedAuthor:'Prior override',correctedTitle:'Prior title',correctedBookTitle:'Prior book',correctedExcerpt:'Prior words'});
+ const kept=await h.context.enrichAcceptedExcerptUpdate(update());
+ assert.equal(kept.author,'Poet');assert.equal(kept.correctedAuthor,'Prior override');assert.equal(kept.excerptText,'Original excerpt');assert.equal(kept.correctedExcerpt,'Prior words');
+ const cleared=await h.context.enrichAcceptedExcerptUpdate({...update(),correctedAuthor:'',correctedTitle:'',correctedBookTitle:'',correctedExcerpt:''});
+ assert.equal(cleared.author,'Poet');assert.equal(cleared.title,'Poem');assert.equal(cleared.bookTitle,'Book');assert.equal(cleared.excerptText,'Original excerpt');assert.equal(cleared.correctedExcerpt,'');
+});
