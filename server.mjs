@@ -8738,6 +8738,27 @@ async function hydrateApprovedFirestoreGraphicRecord(update) {
   };
 }
 
+function validateGraphicsQcRejection(update) {
+  const parsed = parseGraphicsQcStructuredNoteServer(update.qcNote || "");
+  const reason = normalizeGraphicsQcRejectReason(parsed.rejectReason || update.rejectReason);
+  const metadata = cleanSheetWhitespace(update.metadataIssue || parsed.metadataIssue);
+  const aesthetic = cleanSheetWhitespace(update.aestheticIssue || parsed.aestheticIssue);
+  const hasMetadata = !!metadata && metadata !== "No metadata correction";
+  const hasAesthetic = !!aesthetic && aesthetic !== "No aesthetic adjustment";
+  const defaults = [
+    "Mismatched graphic: the image and excerpt are not the same piece.",
+    "Correct and recreate: choose the metadata and/or aesthetic issue, then add any needed details.",
+    "Final reject: this graphic should not move forward.",
+    "Manual replacement approved in Weaver."
+  ];
+  const details = defaults.includes(parsed.details) ? "" : parsed.details;
+  if (!reason || (reason === "mismatched_graphic" && !details)
+      || (reason === "correct_and_recreate" && ((!hasMetadata && !hasAesthetic)
+        || ((hasMetadata || aesthetic.toLowerCase() === "other") && !details)))) {
+    throw new Error("Add the required QC repair details. Generated reason text does not count as repair instructions. No decisions were saved.");
+  }
+}
+
 function validateGraphicsQcBatch(updates) {
   const targets = new Set();
   const completions = new Set();
@@ -8757,6 +8778,7 @@ function validateGraphicsQcBatch(updates) {
         (storageTarget !== "firestore" && (!Number.isInteger(rowNumber) || rowNumber < 2))) {
       throw new Error("Every QC decision needs its exact completion or sheet row. Refresh the queue before retrying.");
     }
+    if (normalizeGraphicsQcDecision(update.qcDecision) === "REJECT") validateGraphicsQcRejection(update);
     const target = `${storageTarget}:${storageTarget === "firestore" ? completionId : rowNumber}`;
     const completion = completionId || `cleanup:${requestId}`;
     if (targets.has(target) || completions.has(completion)) {
