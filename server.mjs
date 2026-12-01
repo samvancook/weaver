@@ -8377,6 +8377,7 @@ function parseGraphicsQcStructuredNoteServer(note) {
   const detailLines = [];
 
   lines.forEach(line => {
+    if (line === "Details:") return;
     if (line.startsWith("Reject reason: ")) {
       const label = line.slice("Reject reason: ".length).trim();
       const match = Array.from(GRAPHICS_QC_REJECT_REASON_LABELS.entries()).find(([, value]) => value === label);
