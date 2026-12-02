@@ -181,6 +181,7 @@ let currentExcerpts = [];
 let currentWeirdExcerpts = [];
 let currentCorrectionExcerpts = [];
 let currentPendingRecords = [];
+let pendingReviewDataLoaded = false;
 let currentGraphicsRecords = [];
 let stalledRecoveryWindow = null;
 let currentGraphicsBookSummaries = [];
@@ -1103,6 +1104,7 @@ function refreshReviewBookSelect(preserveSelection = true) {
   } else {
     populateBookSelect(elements.bookSelect, visibleBooks, previousSelection, book => `${book.title} (${book.standardCount})`);
   }
+  if (pendingReviewDataLoaded && !visibleBooks.length) renderExcerpts([]);
   elements.bookCountBadge.textContent = getSelectedReviewFilter() === "videos"
     ? `${new Set(visibleBooks.map(video => video.event)).size} Events · ${visibleBooks.length} Videos`
     : `${visibleBooks.length} Books`;
@@ -1357,6 +1359,7 @@ function applyPendingBookData(records, { preserveSelection = false } = {}) {
   const previousWeirdSelection = preserveSelection ? elements.weirdBookSelect?.value || "" : "";
 
   currentPendingRecords = records;
+  pendingReviewDataLoaded = true;
   const allBookSummaries = summarizePendingBooks(records);
   const releaseCatalogByTitle = { ...(runtimeConfig.releaseCatalogByTitle || {}) };
   const releaseCatalogOptions = new Set(getReleaseCatalogOptions());
@@ -4126,13 +4129,16 @@ async function saveReviewsSequentially(changedUpdates) {
 async function loadBooks(options = {}) {
   const preserveSelection = options.preserveSelection !== false;
   const reportLoaded = (summaries, version) => {
+    const emptyMessage = getReviewQueueEmptyMessage();
+    if (emptyMessage) { setStatus(emptyMessage); return; }
     if (getSelectedReviewFilter() === "videos") {
       const videos = getVisibleReviewBookSummaries();
       const events = new Set(videos.map(video => video.event));
       setStatus(`Loaded ${events.size} events and ${videos.length} videos. Backend ${version}.`);
       return;
     }
-    setStatus(`Loaded ${summaries.length} books. Backend ${version}.`, summaries.slice(0, 10));
+    const visible = getVisibleReviewBookSummaries();
+    setStatus(`Loaded ${visible.length} books. Backend ${version}.`, visible.slice(0, 10));
   };
 
   try {
@@ -4150,7 +4156,8 @@ async function loadBooks(options = {}) {
       data = await loadPendingRecordsFromSheetsFallback();
     }
 
-    const records = Array.isArray(data.records) ? data.records : [];
+    if (!Array.isArray(data.records)) throw new Error("Pending excerpt response is incomplete. Refresh Books to try again.");
+    const records = data.records;
     const allBookSummaries = applyPendingBookData(records, {
       preserveSelection,
     });
@@ -6244,7 +6251,29 @@ function isExtraReviewRecord(record, providedValidation = null) {
   return !(libraryMatch.formattingMatch && libraryMatch.lineBreaksMatch);
 }
 
+function getReviewQueueEmptyMessage() {
+  if (!pendingReviewDataLoaded || getVisibleReviewBookSummaries().length) return "";
+  const videos = getPendingVideoRecords();
+  if (getSelectedReviewFilter() === "videos") {
+    return excerptReviewTask
+      ? "No pending excerpts remain for this video assignment."
+      : "The video excerpt review queue is clear. No pending video excerpts.";
+  }
+  const hasBookRecords = currentPendingRecords.some(record => !isVideoReviewRecord(record));
+  const message = hasBookRecords
+    ? "No books match this selection. Other pending book excerpts remain; try Queue Mode → All pending or Extra review."
+    : "The book excerpt review queue is clear. No pending book excerpts.";
+  return videos.length
+    ? `${message} ${videos.length} video excerpt${videos.length === 1 ? " is" : "s are"} waiting in Queue Mode → Video excerpts.`
+    : message;
+}
+
 function getEmptyStateMessage() {
+  const emptyQueueMessage = getReviewQueueEmptyMessage();
+  if (emptyQueueMessage) return emptyQueueMessage;
+  if (!elements.bookSelect?.value) return getSelectedReviewFilter() === "videos"
+    ? "Choose an event or video, then click Load Excerpts."
+    : "Choose a book, then click Load Excerpts.";
   if (getSelectedReviewFilter() === "current_titles") {
     return "No pending excerpts in this book are currently in the release-catalog lane.";
   }
@@ -7931,6 +7960,7 @@ if (elements.reviewFilter) {
     if (getSelectedReviewFilter() === "videos") {
       loadVideoExcerptProgress();
       if (elements.bookSelect?.value) loadExcerpts();
+      else renderExcerpts([]);
       return;
     }
     renderCurrentExcerpts();
