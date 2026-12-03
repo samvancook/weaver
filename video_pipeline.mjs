@@ -53,7 +53,7 @@ export function localVideoPipelineState(candidate,prior={},now=Date.now()){
 export function applyVideoPipelineReceiver(state,candidate,inspection,now=Date.now()){
   const receiver=inspection.receiver;
   if(!receiver||receiver.sourceRecordId!==candidate.videoRecordId)throw Error('Receiver source does not match pipeline source');
-  if(!receiver.received)return{...state,stage:'needs_reconciliation',message:messages.needs_reconciliation,calendarReady:false,receiverCheckedAt:new Date(now).toISOString()};
+  if(!receiver.received)return{...state,stage:'needs_reconciliation',message:messages.needs_reconciliation,error:'',calendarReady:false,receiverCheckedAt:new Date(now).toISOString()};
   if(candidate.existingCanonicalVideoId&&receiver.canonicalVideoId!==candidate.existingCanonicalVideoId)throw Error('Receiver canonical identity changed');
   const media=receiver.media||{},readiness=inspection.readiness;
   const contract=readiness?.schemaVersion==='1'&&readiness.canonicalVideoId===receiver.canonicalVideoId&&readiness.sourceRecordId===receiver.sourceRecordId;
@@ -69,7 +69,7 @@ export function applyVideoPipelineReceiver(state,candidate,inspection,now=Date.n
   const calendarReady=Boolean(mediaEvidence&&captionReady&&Number.isFinite(Date.parse(readiness.checkedAt))&&now-Date.parse(readiness.checkedAt)>=0&&now-Date.parse(readiness.checkedAt)<=15*60000);
   let stage=calendarReady?'calendar_ready':mediaReady?'awaiting_pp_readiness':media.durableCopyStatus==='failed'?'media_failed':'media_pending';
   if(candidate.publicationRestricted||candidate.releaseStatus||['hold','reject','send_to_editing'].includes(candidate.gate?.decision)){stage='held';}
-  const out={...state,stage,message:stage==='held'?videoHoldMessage(candidate):messages[stage]||messages.receiver_check,canonicalVideoId:receiver.canonicalVideoId,receiverSourceRecordId:receiver.sourceRecordId,
+  const out={...state,stage,message:stage==='held'?videoHoldMessage(candidate):messages[stage]||messages.receiver_check,error:'',canonicalVideoId:receiver.canonicalVideoId,receiverSourceRecordId:receiver.sourceRecordId,
     receiverCheckedAt:new Date(now).toISOString(),mediaReady,captionReady,calendarReady:stage==='calendar_ready',
     receivedReviewCount:Number(receiver.review?.reviewCount||0),receivedExcerptLinkCount:Number(receiver.review?.selectedExcerptIdCount||0),
     mediaStatus:clean(media.durableCopyStatus||media.mediaStatus||'unknown'),

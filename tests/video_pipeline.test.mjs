@@ -51,6 +51,23 @@ test('unknown send outcomes are rechecked, never blindly replayed; checks are bo
  const variants=[0,1].map(i=>({...uncertain,sourceFileId:'variant'+i})),prior=variants.map((v,i)=>({...localVideoPipelineState(v,{},now),pipelineId:videoPipelineKey(v),receiverCheckedAt:new Date(now-i*60000).toISOString()}));let checked=[];
  await advanceVideoPipeline({candidates:variants,previous:prior,maxChecks:1,inspect:async v=>{checked.push(v.sourceFileId);return received;},deliver:async()=>{},now:()=>now});assert.deepEqual(checked,['variant1']);
 });
+test('fresh receiver checks clear old errors without resending; unchecked records and fresh failures retain errors',async()=>{
+ const sent={...c,existingCanonicalVideoId:'canonical',gate:{poetryPleaseHandoff:{status:'sent_to_poetry_please'}}};
+ const prior={...localVideoPipelineState(sent,{},now),error:'Receiver check failed (500)',stage:'needs_attention'};
+ const run=inspect=>advanceVideoPipeline({candidates:[sent],previous:[prior],inspect,deliver:async()=>{assert.fail('Existing video must not be resent');},now:()=>now});
+ const success=await run(async()=>({...received,readiness:ready}));
+ assert.equal(success.sends,0);assert.equal(success.states[0].stage,'calendar_ready');assert.equal(success.states[0].error,'');
+ assert.equal(success.states[0].calendarEvidence.captionExcerptId,'EXC');
+ const pending=await run(async()=>received);assert.equal(pending.states[0].stage,'awaiting_pp_readiness');assert.equal(pending.states[0].error,'');
+ const missing=await run(async()=>({receiver:{sourceRecordId:c.videoRecordId,received:false}}));
+ assert.equal(missing.states[0].stage,'needs_reconciliation');assert.equal(missing.states[0].calendarReady,false);assert.equal(missing.states[0].error,'');
+ const failed=await run(async()=>{throw Error('Current receiver timeout');});
+ assert.equal(failed.states[0].error,'Current receiver timeout');assert.equal(failed.states[0].calendarReady,false);
+ const wrong=await run(async()=>({receiver:{...received.receiver,sourceRecordId:'another-source'}}));
+ assert.match(wrong.states[0].error,/source/);assert.equal(wrong.states[0].calendarReady,false);
+ const unchecked=await advanceVideoPipeline({candidates:[sent],previous:[prior],maxChecks:0,inspect:async()=>assert.fail('No inspection expected'),deliver:async()=>assert.fail('No send expected'),now:()=>now});
+ assert.equal(unchecked.states[0].error,prior.error);
+});
 test('scheduled worker accepts only the existing runtime identity with the fixed audience',async()=>{
  let config;const verify={verifyIdToken:async options=>{config=options;return{getPayload:()=>({email:VIDEO_PIPELINE_SERVICE_ACCOUNT,email_verified:true})};}};
  await verifyVideoPipelineCaller({headers:{authorization:'Bearer signed-token'}},verify);assert.equal(config.audience,VIDEO_PIPELINE_AUDIENCE);
