@@ -32,8 +32,11 @@ Weaver project. It records the owner, full commit, source-manifest hash, startin
 revision/image and operational aliases. Conditional Firestore writes allow one
 claim to win across independent checkouts. This does not build or deploy, alter
 IAM, or change the established Cloud Build / immutable-image release routes.
-It uses the same existing Google/clasp connection as those operational tools;
-it does not launch sign-in or request more scopes.
+It reuses the existing Google/clasp connection. If none is present, it can use
+existing Google application-default credentials on another authorized machine
+or cloud worker. It does not launch sign-in, grant IAM or copy credentials from
+a particular workstation. See [cloud recovery](cloud-recovery.md) for backups,
+isolated restore verification and durable evidence.
 
 Before a build or Console trigger, from the clean approved source checkout:
 
