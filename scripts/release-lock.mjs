@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Coordinates the existing Weaver release routes. No build, deploy or IAM calls.
-import fs from 'node:fs';import path from 'node:path';import os from 'node:os';
+import fs from 'node:fs';import path from 'node:path';
+import {getGoogleOperatorAuth} from './google-operator-auth.mjs';
 import {fileURLToPath} from 'node:url';
 import {checkReleaseSource} from './check-release-source.mjs';
 import {acquireRelease,assertOwnedRelease,assertReleaseBase,planRenewRelease,planCloseRelease} from './release-lock-core.mjs';
@@ -14,12 +15,7 @@ async function main(){
   for(let i=0;i<args.length;i+=2){if(!args[i].startsWith('--')||!args[i+1])throw Error('Use --option value pairs');options[args[i].slice(2)]=args[i+1];}
   if(!['status','acquire','check','renew','finish','abort'].includes(mode))throw Error('Use status, acquire, check, renew, finish or abort');
   if(mode!=='status'&&(!options.receipt||!path.isAbsolute(options.receipt)))throw Error('Absolute private --receipt path required');
-  // Same existing Sam/clasp Google connection used by the established release tools.
-  // Reading this file never launches login, changes scopes or prints tokens.
-  const {OAuth2Client}=await import('google-auth-library');
-  const credentials=JSON.parse(fs.readFileSync(path.join(os.homedir(),'.clasprc.json'))).tokens?.default;
-  if(!credentials?.client_id||!credentials?.refresh_token)throw Error('Existing Google/clasp connection unavailable; no new login attempted');
-  const auth=new OAuth2Client(credentials.client_id,credentials.client_secret);auth.setCredentials(credentials);
+  const auth=await getGoogleOperatorAuth();
   const request=options=>auth.request({...options,headers:{"x-goog-user-project":"button-weaver-internal",...(options.headers||{})}});
   const store={read:async()=>{try{const{data:d}=await request({url:doc});return{version:d.updateTime,value:decode({mapValue:{fields:d.fields}})};}catch(e){if(e.response?.status===404)return null;throw e;}},
     write:async(value,version)=>{const params=version?{'currentDocument.updateTime':version}:{'currentDocument.exists':false};try{await request({url:doc,method:'PATCH',params,data:{fields:encode(value).mapValue.fields}});}catch(e){if([409,412].includes(e.response?.status))throw Error('Release claim changed concurrently; no lock acquired or cleared');throw e;}}};
