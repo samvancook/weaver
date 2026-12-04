@@ -119,4 +119,32 @@ class ExcerptReceiptStorageTest(unittest.TestCase):
         with self.assertRaises(ValueError): sync_excerpt_handoffs(store,{'handoffs':[self.record]})
         self.assertEqual(store.writes,0)
 
+    def test_verified_survivor_retargets_only_the_receiver_id_and_preserves_audit(self):
+        old={**self.record,'poetryPleaseItemId':'OLD','handoffStatus':'sent','reconciliation':{'older':'receipt'}}
+        store=Store({excerpt_handoff_document_id('handoff'):old})
+        receipt={**self.receipt,'canonicalExcerptId':'KEPT','originalCanonicalExcerptId':'OLD',
+                 'survivorChain':[{'fromItemId':'OLD','toItemId':'MID'},{'fromItemId':'MID','toItemId':'KEPT'}]}
+        saved=reconcile_excerpt_handoff(store,{**self.payload,'expectedRecord':old,'receipt':receipt})
+        self.assertTrue(saved['saved']); row=saved['record']
+        self.assertEqual(row['poetryPleaseItemId'],'KEPT')
+        self.assertEqual(row['reconciliation']['previousPoetryPleaseItemId'],'OLD')
+        self.assertEqual(row['reconciliation']['previousReconciliation'],old['reconciliation'])
+        for key in ['excerpt','approvedAt','handedOffAt','payload','sourceRecordId']:self.assertEqual(row[key],old[key])
+        self.assertTrue(reconcile_excerpt_handoff(store,{**self.payload,'expectedRecord':row,'receipt':receipt})['alreadyVerified'])
+        self.assertEqual(store.writes,1)
+
+    def test_invalid_survivor_proof_cannot_change_a_saved_receiver(self):
+        old={**self.record,'poetryPleaseItemId':'OLD'}
+        valid={'canonicalExcerptId':'KEPT','originalCanonicalExcerptId':'OLD',
+               'survivorChain':[{'fromItemId':'OLD','toItemId':'KEPT'}]}
+        changes=[{'survivorChain':[]},{'originalCanonicalExcerptId':'OTHER'},
+                 {'survivorChain':[{'fromItemId':'OLD','toItemId':'OLD'}]},
+                 {'survivorChain':[{'fromItemId':'OLD','toItemId':'WRONG'}]},
+                 {'survivorChain':[{'fromItemId':'OLD','toItemId':'MID'},{'fromItemId':'OTHER','toItemId':'KEPT'}]}]
+        for change in changes:
+            store=Store({excerpt_handoff_document_id('handoff'):copy.deepcopy(old)})
+            receipt={**self.receipt,**valid,**change}
+            self.assertFalse(reconcile_excerpt_handoff(store,{**self.payload,'expectedRecord':old,'receipt':receipt})['saved'])
+            self.assertEqual(store.writes,0)
+
 if __name__=='__main__': unittest.main()

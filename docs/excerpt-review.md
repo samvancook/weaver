@@ -40,3 +40,24 @@ failure is reported separately; refresh rather than resubmitting the batch.
 
 Excerpt approval and downstream delivery are separate results. A queued video
 excerpt still needs the existing delivery worker and receiver readiness checks.
+
+PP maintenance duplicates use the receiver's explicit `maintenanceDuplicateOf`
+pointer. An existing saved PP item ID is receipt-only work: manual retries and
+scheduled video-excerpt checks must not send another import for it. Readback
+follows at most eight authenticated pointer links, verifies the surviving
+record's type, approved words, author/title and any supplied book/poem key, and
+requires the same video parent for a redirected video excerpt. Missing targets,
+cycles, changed content or unavailable pointer metadata stay held; a 404 does
+not prove that an import is needed.
+
+Receipt reconciliation changes only the saved PP target after verifying the
+complete chain. It retains the original source, approval, delivery timestamp,
+old PP target and earlier receipt audit. Existing graphics stay on their repair
+path rather than being recreated through the import endpoint. This does not
+retarget graphics by matching titles or choose a different format.
+
+The existing PP content lookup must expose the pointer to authenticated Weaver
+reads, including for a hidden source ID, and expose `sourceContentId` on a video
+excerpt survivor. Until that receiver contract is available, Weaver holds the
+item without re-importing it. Anonymous access and PP maintenance writes remain
+PP-owned.
