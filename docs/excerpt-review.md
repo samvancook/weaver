@@ -48,7 +48,8 @@ follows at most eight authenticated pointer links, verifies the surviving
 record's type, approved words, author/title and any supplied book/poem key, and
 requires the same video parent for a redirected video excerpt. Missing targets,
 cycles, changed content or unavailable pointer metadata stay held; a 404 does
-not prove that an import is needed.
+not prove that an import is needed. An uncertain previous failure also remains
+receipt-only even if its acknowledgement did not save a PP item ID.
 
 Receipt reconciliation changes only the saved PP target after verifying the
 complete chain. It retains the original source, approval, delivery timestamp,

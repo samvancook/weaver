@@ -4973,6 +4973,8 @@ function buildPoetryPleaseGraphicRecord(record) {
     || String(record.poetryPleaseNote || "").match(/(?:^|[;\s])item=([^;\s]+)/)?.[1] || "";
   const graphicIdentity = {
     ...(existingItemId ? {poetryPleaseItemId:existingItemId} : {}),
+    ...(["FAILED", "HANDED_OFF", "SENT"].includes(cleanSheetWhitespace(record.poetryPleaseStatus).toUpperCase())
+      || record.poetryPleaseUpdatedAt ? {previousPoetryPleaseAttempt:true} : {}),
     contentType,
     sourceSystem: "weaver",
     sourceRecordId: cleanSheetWhitespace(record.sourceRecordId || record.sourceIdentity?.sourceRecordId || record.contentId || record.recordId),
@@ -5689,6 +5691,9 @@ async function handoffApprovedGraphicsToPoetryPlease(records = []) {
       await readExistingPoetryPleaseHandoff(record);
       throw Error("Existing PP graphic requires receipt/repair reconciliation; do not re-import.");
     }
+    if (record.previousPoetryPleaseAttempt) {
+      throw Error("Previous PP graphic outcome needs receipt reconciliation; do not re-import.");
+    }
   }
   const byContentType = new Map();
   approvedRecords.forEach(record => {
@@ -6081,6 +6086,9 @@ async function handoffApprovedExcerptsToPoetryPlease(records = [], {expectedCano
         results.push(existing);
         continue;
       }
+      if (saved?.handedOffAt || ["failed", "sent"].includes(cleanSheetWhitespace(saved?.handoffStatus).toLowerCase())) {
+        throw Error("Previous PP outcome needs receipt reconciliation; do not re-import.");
+      }
       if (record.sourceVideoFileId) {
         let canonicalVideoId = poetryPleaseVideoIdForSourceFile(videoFamilyForFile(record.sourceVideoFileId)?.reviewSourceFileId || record.sourceVideoFileId, videoGates);
         if (!canonicalVideoId && record.contentType === "EXC") {
@@ -6295,13 +6303,15 @@ async function retryExcerptHandoffs({ recordIds = [], statuses = ["queued", "fai
   const allRecords = Array.isArray(handoffResult.records) ? handoffResult.records : [];
   const managed = allRecords.filter(r=>r.delivery?.schemaVersion === "1");
   const legacy = allRecords.filter(r=>r.delivery?.schemaVersion !== "1");
-  const existing = legacy.filter(r => cleanSheetWhitespace(r.poetryPleaseItemId));
+  const hasPriorOutcome = r => cleanSheetWhitespace(r.poetryPleaseItemId)
+    || cleanSheetWhitespace(r.handedOffAt) || ["failed", "sent"].includes(normalizeExcerptHandoffStatus(r.handoffStatus));
+  const existing = legacy.filter(hasPriorOutcome);
   const reconciled = [];
   // Existing PP identities are receipt-only work, never import retries.
   for (const record of existing) {
     reconciled.push(await inspectExcerptHandoffReceipt(record.recordId, checkedBy, true));
   }
-  const records = legacy.filter(r => !cleanSheetWhitespace(r.poetryPleaseItemId));
+  const records = legacy.filter(r => !hasPriorOutcome(r));
   if (managed.length) {
     const run = await runScheduledVideoExcerptDeliveries({recordIds:managed.map(r=>r.recordId)});
     if (!records.length) return {ok:run.ok,retriedCount:0,managedQueue:true,queueRun:run,records:managed};
@@ -6367,7 +6377,8 @@ async function inspectExcerptHandoffReceipt(recordId, checkedBy = "", apply = fa
     return body;
   };
   let acknowledgement;
-  const acknowledgedRecord = {...record, poetryPleaseItemId:
+  const acknowledgedRecord = {...record, sourceRecordId:source.sourceRecordId,
+    poetryPleaseItemId:
     expected.reconciliation?.receipt?.originalCanonicalExcerptId || record.poetryPleaseItemId};
   if (expected.receiptLookup) {
     const lookup = expected.receiptLookup;
@@ -6382,6 +6393,12 @@ async function inspectExcerptHandoffReceipt(recordId, checkedBy = "", apply = fa
   verifySurvivingContent(record, resolved, canonicalVideoId);
   const receipt = verifyExcerptReadback(record,
     {...acknowledgement, canonicalExcerptId:resolved.canonicalItemId}, resolved.body);
+  if (receipt.sourceRecordId !== record.sourceRecordId) {
+    // Full poems retain their intake ID locally and their established canonical
+    // source ID in PP. Preserve both; no new import or source rewrite.
+    receipt.receiverSourceRecordId = receipt.sourceRecordId;
+    receipt.sourceRecordId = record.sourceRecordId;
+  }
   if (expected.poetryPleaseItemId && ![resolved.requestedItemId, resolved.canonicalItemId,
     ...resolved.survivorChain.flatMap(link => [link.fromItemId, link.toItemId])].includes(expected.poetryPleaseItemId)) {
     throw Error("The saved PP identity is outside the verified survivor chain; do not resend.");

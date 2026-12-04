@@ -30,7 +30,7 @@ test('known excerpt ids use authenticated GETs and never call the import endpoin
  context.fetch=async()=>({ok:false,status:404,json:async()=>({})});assert.equal((await send([record])).ok,false);
 });
 test('legacy retry with a saved PP id reconciles only and keeps the verified actor',async()=>{
- let imports=0;const calls=[];const retry=runInNewContext(`(${fn('retryExcerptHandoffs')})`,{cleanSheetWhitespace,getExcerptHandoffRecords:async()=>({records:[record]}),inspectExcerptHandoffReceipt:async(...args)=>{calls.push(args);return{record:{...record,poetryPleaseItemId:'KEPT'}};},handoffApprovedExcerptsToPoetryPlease:async()=>{imports++;throw Error('No import allowed');}});
+ let imports=0;const calls=[];const retry=runInNewContext(`(${fn('retryExcerptHandoffs')})`,{cleanSheetWhitespace,normalizeExcerptHandoffStatus:s=>String(s||'').toLowerCase(),getExcerptHandoffRecords:async()=>({records:[record]}),inspectExcerptHandoffReceipt:async(...args)=>{calls.push(args);return{record:{...record,poetryPleaseItemId:'KEPT'}};},handoffApprovedExcerptsToPoetryPlease:async()=>{imports++;throw Error('No import allowed');}});
  const r=await retry({checkedBy:'operator'});assert.equal(imports,0);assert.equal(r.retriedCount,0);assert.equal(r.reconciledCount,1);assert.deepEqual(Array.from(calls[0]),['source','operator',true]);
 });
 test('a queued video excerpt with an existing receiver id performs no claim or send',async()=>{
@@ -56,4 +56,27 @@ test('receipt-only reconciliation persists the verified survivor chain and rejec
   if(parent==='OTHER'){await assert.rejects(inspect('source','operator',true),/video-parent binding/);assert.equal(saved,null);}
   else {const r=await inspect('source','operator',true);assert.equal(r.saved,true);assert.equal(saved.receipt.originalCanonicalExcerptId,'OLD');assert.equal(saved.receipt.canonicalExcerptId,'KEPT');assert.equal(saved.receipt.survivorChain[0].fromItemId,'OLD');assert.equal(saved.expectedRecord.poetryPleaseItemId,'OLD');}
  }
+});
+
+test('full-poem survivor receipts retain distinct intake and established PP source ids',async()=>{
+ const {findExcerptAcknowledgement,verifyExcerptReadback}=await import('../excerpt_receipt.mjs');
+ const approved={...record,contentType:'FP'};let saved;
+ const health={ok:true,ledgers:[{id:'ledger',status:'completed',outcomes:[{sourceRecordId:'canonical-full-poem-source',contentId:'OLD',outcome:'created'}]}]};
+ const inspect=runInNewContext(`(${fn('inspectExcerptHandoffReceipt')})`,{cleanSheetWhitespace,poetryPleaseApiKey:'key',poetryPleaseApiUrl:'https://pp.invalid/api',AbortSignal,excerptFingerprint,findExcerptAcknowledgement,verifyExcerptReadback,readSurvivingContent,verifySurvivingContent,
+  getApprovedExcerptsExportFromSheets:async()=>({ok:true,records:[approved]}),buildExcerptHandoffFromApprovedExportRecord:r=>r,buildPoetryPleaseExcerptRecord:r=>({...r,sourceRecordId:'canonical-full-poem-source'}),invalidateQueueSnapshots(){},
+  syncWeaverRuntimeDb:async(action,p)=>{if(action==='reconcile_excerpt_handoff'){saved=p;return{saved:true};}return{records:[saved?{...approved,handoffStatus:'sent',poetryPleaseItemId:'KEPT'}:approved]};},
+  fetch:async(url,options)=>{assert.equal(options.method,undefined);const body=url.includes('weaverImportHealth')?health:url.endsWith('id=OLD')?row('OLD',{maintenanceDuplicateOf:'KEPT'}):row('KEPT');if(body.item)body.item[7]='FP';return{ok:true,json:async()=>body};}});
+ assert.equal((await inspect('source','operator',true)).saved,true);assert.equal(saved.receipt.sourceRecordId,'source');assert.equal(saved.receipt.receiverSourceRecordId,'canonical-full-poem-source');assert.equal(saved.receipt.canonicalExcerptId,'KEPT');
+});
+
+
+test('a failed legacy outcome without a saved PP id is reconciliation-only, not evidence of absence',async()=>{
+ let imports=0,inspections=0;const pending={...record,poetryPleaseItemId:'',handoffStatus:'failed'};
+ const retry=runInNewContext(`(${fn('retryExcerptHandoffs')})`,{cleanSheetWhitespace,normalizeExcerptHandoffStatus:s=>String(s||'').toLowerCase(),getExcerptHandoffRecords:async()=>({records:[pending]}),inspectExcerptHandoffReceipt:async()=>{inspections++;throw Error('No exact receipt; do not resend');},handoffApprovedExcerptsToPoetryPlease:async()=>{imports++;}});
+ await assert.rejects(retry({checkedBy:'operator'}),/do not resend/);assert.equal(inspections,1);assert.equal(imports,0);
+});
+
+test('a graphic with an uncertain prior handoff and no PP id never makes an import call',async()=>{
+ const send=runInNewContext(`(${fn('handoffApprovedGraphicsToPoetryPlease')})`,{cleanSheetWhitespace,poetryPleaseApiKey:'key',fetch:async()=>{throw Error('No network request allowed');}});
+ await assert.rejects(send([{contentType:'QI',previousPoetryPleaseAttempt:true}]),/receipt reconciliation; do not re-import/);
 });
