@@ -30,7 +30,7 @@ export function findExcerptAcknowledgement(record, health, canonicalVideoId = ''
 export function verifyExcerptReadback(record, acknowledgement, body) {
   const item = body?.item;
   if (!Array.isArray(item) || body.imageId !== acknowledgement.canonicalExcerptId
-    || item[3] !== acknowledgement.canonicalExcerptId || item[7] !== 'EXC') {
+    || item[3] !== acknowledgement.canonicalExcerptId || item[7] !== clean(record.contentType || 'EXC')) {
     throw new Error('The current receiver excerpt is unavailable or has a different identity.');
   }
   if (!clean(record.excerpt) || excerptFingerprint(item[8]) !== excerptFingerprint(record.excerpt)
@@ -61,4 +61,54 @@ export function findExactExcerptAcknowledgement(record, lookup, body, canonicalV
   }
   return {sourceRecordId:source, canonicalExcerptId:canonical, canonicalVideoId,
     importLedgerIds:[ledger], bindingEvidence:body.bindingEvidence};
+}
+
+// Resolve only PP's explicit maintenance pointer. No title/text search, import,
+// HTTP redirect or inferred replacement is an identity mapping.
+export async function readSurvivingContent(itemId, readContent) {
+  const requestedItemId = clean(itemId), chain = [], seen = new Set();
+  let current = requestedItemId;
+  for (let hop = 0; hop <= 8; hop++) {
+    if (!current || current.length > 512 || /[\x00-\x1f/\\]/u.test(current) || seen.has(current)) {
+      throw Error('Invalid or cyclic PP duplicate mapping; do not re-import.');
+    }
+    seen.add(current);
+    const body = await readContent(current);
+    if (!body || body.imageId !== current || (body.item && body.item[3] !== current)) {
+      throw Error('PP content identity changed or is unavailable; do not re-import.');
+    }
+    const pointer = body.maintenanceDuplicateOf;
+    if (pointer !== undefined && pointer !== null && pointer !== '') {
+      if (typeof pointer !== 'string' || pointer !== pointer.trim()) {
+        throw Error('Malformed PP duplicate mapping; do not re-import.');
+      }
+      chain.push({fromItemId: current, toItemId: pointer});
+      current = pointer;
+      continue;
+    }
+    if (!Array.isArray(body.item) || body.reviewOnly === true || body.maintenanceHiddenBy) {
+      throw Error('PP survivor is unavailable or still hidden; do not re-import.');
+    }
+    return {body, requestedItemId, canonicalItemId: current, survivorChain: chain};
+  }
+  throw Error('PP duplicate mapping exceeds eight links; do not re-import.');
+}
+
+export function verifySurvivingContent(record, resolved, canonicalVideoId = "") {
+  const {body, canonicalItemId, requestedItemId, survivorChain} = resolved;
+  const item = body.item, type = clean(record.contentType || 'EXC');
+  if (survivorChain.length && (canonicalVideoId || record.sourceVideoFileId)
+    && (!canonicalVideoId || body.sourceContentId !== canonicalVideoId)) {
+    throw Error('PP survivor has no matching video-parent binding; do not re-import.');
+  }
+  if (item[7] !== type || !clean(record.excerpt)
+    || excerptFingerprint(item[8]) !== excerptFingerprint(record.excerpt)
+    || excerptFingerprint(item[0]) !== excerptFingerprint(record.author)
+    || excerptFingerprint(item[1]) !== excerptFingerprint(record.poemTitle)
+    || clean(record.bookTitle) && excerptFingerprint(item[2]) !== excerptFingerprint(record.bookTitle)
+    || clean(record.poemKey) && clean(body.poemKey) !== clean(record.poemKey)) {
+    throw Error('PP survivor differs from the approved source; do not re-import.');
+  }
+  return {canonicalItemId, requestedItemId, survivorChain,
+    excerptFingerprint: excerptFingerprint(record.excerpt)};
 }

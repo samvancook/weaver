@@ -15,7 +15,7 @@ import { verifyFootageHelperCaller } from "./footage_helper_auth.mjs";
 import http from "node:http";
 import { spawn } from "node:child_process";
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
-import { excerptFingerprint, findExcerptAcknowledgement, findExactExcerptAcknowledgement, verifyExcerptReadback } from "./excerpt_receipt.mjs";
+import { excerptFingerprint, findExcerptAcknowledgement, findExactExcerptAcknowledgement, verifyExcerptReadback, readSurvivingContent, verifySurvivingContent } from "./excerpt_receipt.mjs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -4969,7 +4969,12 @@ function buildPoetryPleaseGraphicRecord(record) {
     throw new Error(`Unsupported approved graphic contentType: ${contentType}`);
   }
 
+  const existingItemId = cleanSheetWhitespace(record.poetryPleaseItemId)
+    || String(record.poetryPleaseNote || "").match(/(?:^|[;\s])item=([^;\s]+)/)?.[1] || "";
   const graphicIdentity = {
+    ...(existingItemId ? {poetryPleaseItemId:existingItemId} : {}),
+    ...(["FAILED", "HANDED_OFF", "SENT"].includes(cleanSheetWhitespace(record.poetryPleaseStatus).toUpperCase())
+      || record.poetryPleaseUpdatedAt ? {previousPoetryPleaseAttempt:true} : {}),
     contentType,
     sourceSystem: "weaver",
     sourceRecordId: cleanSheetWhitespace(record.sourceRecordId || record.sourceIdentity?.sourceRecordId || record.contentId || record.recordId),
@@ -5681,6 +5686,15 @@ async function handoffApprovedGraphicsToPoetryPlease(records = []) {
     return { ok: false, skipped: true, reason: "missing_poetry_please_api_key" };
   }
 
+  for (const record of approvedRecords) {
+    if (cleanSheetWhitespace(record.poetryPleaseItemId)) {
+      await readExistingPoetryPleaseHandoff(record);
+      throw Error("Existing PP graphic requires receipt/repair reconciliation; do not re-import.");
+    }
+    if (record.previousPoetryPleaseAttempt) {
+      throw Error("Previous PP graphic outcome needs receipt reconciliation; do not re-import.");
+    }
+  }
   const byContentType = new Map();
   approvedRecords.forEach(record => {
     const contentType = inferPoetryPleaseContentType(record, "");
@@ -6014,6 +6028,26 @@ function videoExcerptBookFallback(record, response, result) {
   };
 }
 
+async function readExistingPoetryPleaseHandoff(record) {
+  const itemId = cleanSheetWhitespace(record.poetryPleaseItemId);
+  if (!itemId) return null;
+  const resolved = await readSurvivingContent(itemId, async id => {
+    const response = await fetch(`${poetryPleaseApiUrl.replace(/\/$/, "")}/contentById?id=${encodeURIComponent(id)}`, {
+      signal: AbortSignal.timeout(30000), cache: "no-store", headers:{"x-api-key":poetryPleaseApiKey}
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw Error(`Existing PP item read failed (${response.status}); reconcile, do not re-import.`);
+    return body;
+  });
+  if (["QI", "FPI"].includes(record.contentType)) {
+    throw Error(`Existing PP graphic resolves to ${resolved.canonicalItemId}; use its existing repair path, not a new import.`);
+  }
+  const verified = verifySurvivingContent(record, resolved, record.sourceContentId || "");
+  return {recordId:record.recordId, ok:true, poetryPleaseItemId:verified.canonicalItemId,
+    response:{ok:true,createdCount:0,updatedCount:0},
+    routingEvidence:{mode:"existing_pp_content_no_import",...verified,checkedAt:new Date().toISOString()}};
+}
+
 async function handoffApprovedExcerptsToPoetryPlease(records = [], {expectedCanonicalVideoId = ""} = {}) {
   const approvedRecords = Array.isArray(records) ? records.map(buildPoetryPleaseExcerptRecord).filter(Boolean) : [];
   if (!approvedRecords.length) {
@@ -6044,6 +6078,17 @@ async function handoffApprovedExcerptsToPoetryPlease(records = [], {expectedCano
     }
     let routingEvidence;
     try {
+      // A saved receiver identity is an existing delivery, even when PP has
+      // hidden it. Read the survivor or hold; never submit it as a new import.
+      const saved = records.find(row => row.recordId === record.recordId);
+      if (saved?.poetryPleaseItemId) {
+        const existing = await readExistingPoetryPleaseHandoff({...record,poetryPleaseItemId:saved.poetryPleaseItemId});
+        results.push(existing);
+        continue;
+      }
+      if (saved?.handedOffAt || ["failed", "sent"].includes(cleanSheetWhitespace(saved?.handoffStatus).toLowerCase())) {
+        throw Error("Previous PP outcome needs receipt reconciliation; do not re-import.");
+      }
       if (record.sourceVideoFileId) {
         let canonicalVideoId = poetryPleaseVideoIdForSourceFile(videoFamilyForFile(record.sourceVideoFileId)?.reviewSourceFileId || record.sourceVideoFileId, videoGates);
         if (!canonicalVideoId && record.contentType === "EXC") {
@@ -6253,17 +6298,28 @@ async function getExcerptHandoffRecords({ recordIds = [], statuses = [] } = {}) 
   };
 }
 
-async function retryExcerptHandoffs({ recordIds = [], statuses = ["queued", "failed"] } = {}) {
+async function retryExcerptHandoffs({ recordIds = [], statuses = ["queued", "failed"], checkedBy = "" } = {}) {
   const handoffResult = await getExcerptHandoffRecords({ recordIds, statuses });
   const allRecords = Array.isArray(handoffResult.records) ? handoffResult.records : [];
   const managed = allRecords.filter(r=>r.delivery?.schemaVersion === "1");
-  const records = allRecords.filter(r=>r.delivery?.schemaVersion !== "1");
+  const legacy = allRecords.filter(r=>r.delivery?.schemaVersion !== "1");
+  const hasPriorOutcome = r => cleanSheetWhitespace(r.poetryPleaseItemId)
+    || cleanSheetWhitespace(r.handedOffAt) || ["failed", "sent"].includes(normalizeExcerptHandoffStatus(r.handoffStatus));
+  const existing = legacy.filter(hasPriorOutcome);
+  const reconciled = [];
+  // Existing PP identities are receipt-only work, never import retries.
+  for (const record of existing) {
+    reconciled.push(await inspectExcerptHandoffReceipt(record.recordId, checkedBy, true));
+  }
+  const records = legacy.filter(r => !hasPriorOutcome(r));
   if (managed.length) {
     const run = await runScheduledVideoExcerptDeliveries({recordIds:managed.map(r=>r.recordId)});
     if (!records.length) return {ok:run.ok,retriedCount:0,managedQueue:true,queueRun:run,records:managed};
   }
   if (!records.length) {
-    return { ok: true, retriedCount: 0, skipped: true, reason: "no_records", records: [] };
+    return { ok: true, retriedCount: 0, reconciledCount: reconciled.length,
+      skipped: !reconciled.length, reason: reconciled.length ? "receipt_only_no_resend" : "no_records",
+      records: reconciled.map(row => row.record) };
   }
 
   let poetryPlease = { ok: true, skipped: true, reason: "no_records" };
@@ -6296,7 +6352,7 @@ async function inspectExcerptHandoffReceipt(recordId, checkedBy = "", apply = fa
   ]);
   const stored = runtime.records?.find(row => row.recordId === recordId);
   const expected = stored || record;
-  if (!record || !expected || record.contentType !== "EXC"
+  if (!record || !expected || !["EXC", "FP"].includes(record.contentType)
     || record.sourceRecordId !== expected.sourceRecordId
     || excerptFingerprint(record.excerpt) !== excerptFingerprint(expected.excerpt)
     || expected.delivery?.schemaVersion === "1" && (videoExcerptDeliveryFingerprint(record) !== expected.delivery.sourceFingerprint
@@ -6321,16 +6377,36 @@ async function inspectExcerptHandoffReceipt(recordId, checkedBy = "", apply = fa
     return body;
   };
   let acknowledgement;
+  const acknowledgedRecord = {...record, sourceRecordId:source.sourceRecordId,
+    poetryPleaseItemId:
+    expected.reconciliation?.receipt?.originalCanonicalExcerptId || record.poetryPleaseItemId};
   if (expected.receiptLookup) {
     const lookup = expected.receiptLookup;
     const exact = await read(`internal/weaverImportHealth?sourceRecordId=${encodeURIComponent(record.sourceRecordId)}&importLedgerId=${encodeURIComponent(lookup.importLedgerId || "")}`, true);
-    acknowledgement = findExactExcerptAcknowledgement(record, lookup, exact, canonicalVideoId);
+    acknowledgement = findExactExcerptAcknowledgement(acknowledgedRecord, lookup, exact, canonicalVideoId);
   } else {
     const health = await read("internal/weaverImportHealth?limit=250", true);
-    acknowledgement = findExcerptAcknowledgement(record, health, canonicalVideoId);
+    acknowledgement = findExcerptAcknowledgement(acknowledgedRecord, health, canonicalVideoId);
   }
-  const body = await read(`contentById?id=${encodeURIComponent(acknowledgement.canonicalExcerptId)}`);
-  const receipt = verifyExcerptReadback(record, acknowledgement, body);
+  const resolved = await readSurvivingContent(acknowledgement.canonicalExcerptId,
+    id => read(`contentById?id=${encodeURIComponent(id)}`, true));
+  verifySurvivingContent(record, resolved, canonicalVideoId);
+  const receipt = verifyExcerptReadback(record,
+    {...acknowledgement, canonicalExcerptId:resolved.canonicalItemId}, resolved.body);
+  if (receipt.sourceRecordId !== record.sourceRecordId) {
+    // Full poems retain their intake ID locally and their established canonical
+    // source ID in PP. Preserve both; no new import or source rewrite.
+    receipt.receiverSourceRecordId = receipt.sourceRecordId;
+    receipt.sourceRecordId = record.sourceRecordId;
+  }
+  if (expected.poetryPleaseItemId && ![resolved.requestedItemId, resolved.canonicalItemId,
+    ...resolved.survivorChain.flatMap(link => [link.fromItemId, link.toItemId])].includes(expected.poetryPleaseItemId)) {
+    throw Error("The saved PP identity is outside the verified survivor chain; do not resend.");
+  }
+  if (resolved.survivorChain.length) {
+    receipt.originalCanonicalExcerptId = acknowledgement.canonicalExcerptId;
+    receipt.survivorChain = resolved.survivorChain;
+  }
   if (!apply) return { ok: true, receipt, canReconcile: ["failed", "queued"].includes(expected.handoffStatus) };
   if (!checkedBy) throw new Error("Verified administrator required.");
   const fresh = await loadApprovedSource();
@@ -9677,7 +9753,8 @@ const server = http.createServer(async (req, res) => {
       const parsed = JSON.parse(body || "{}");
       const recordIds = Array.isArray(parsed.recordIds) ? parsed.recordIds : [];
       const statuses = Array.isArray(parsed.statuses) ? parsed.statuses : ["queued", "failed"];
-      const result = await retryExcerptHandoffs({ recordIds, statuses });
+      const actor = req.weaverAdmin || await verifyAdministrativeCaller(req);
+      const result = await retryExcerptHandoffs({ recordIds, statuses, checkedBy:actor.email });
       return sendJson(res, 200, result);
     } catch (error) {
       return sendJson(res, 500, {

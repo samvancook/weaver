@@ -706,6 +706,25 @@ def reconcile_excerpt_handoff(connection, payload):
         return {"ok": True, "saved": False, "reason": "excerpt_handoff_changed"}
     if (current.get("delivery") or {}).get("schemaVersion") == "1" and current["delivery"].get("state") in {"sending", "needs_source_review"}:
         return {"ok": True, "saved": False, "reason": "excerpt_delivery_requires_source_review"}
+    chain = receipt.get("survivorChain") or []
+    original = normalize_text(receipt.get("originalCanonicalExcerptId"))
+    chain_ids = set()
+    if chain:
+        if not original or not isinstance(chain, list) or len(chain) > 8:
+            return {"ok": True, "saved": False, "reason": "excerpt_survivor_unverified"}
+        cursor = original
+        chain_ids.add(cursor)
+        for link in chain:
+            if (not isinstance(link, dict) or link.get("fromItemId") != cursor
+                    or not isinstance(link.get("toItemId"), str) or not link["toItemId"].strip()
+                    or link["toItemId"] != link["toItemId"].strip() or link["toItemId"] in chain_ids):
+                return {"ok": True, "saved": False, "reason": "excerpt_survivor_unverified"}
+            cursor = link["toItemId"]
+            chain_ids.add(cursor)
+        if cursor != receipt.get("canonicalExcerptId"):
+            return {"ok": True, "saved": False, "reason": "excerpt_survivor_unverified"}
+    elif original:
+        return {"ok": True, "saved": False, "reason": "excerpt_survivor_unverified"}
     checked_at = receipt.get("checkedAtMs")
     if (receipt.get("verified") is not True or not isinstance(checked_at, (float, int))
             or not 0 <= time.time() * 1000 - checked_at <= 30000
@@ -714,14 +733,18 @@ def reconcile_excerpt_handoff(connection, payload):
             or not normalize_text(receipt.get("canonicalExcerptId"))
             or not receipt.get("importLedgerIds")
             or current.get("handoffStatus") not in {"failed", "queued", "sent"}
-            or current.get("poetryPleaseItemId") not in {None, "", receipt.get("canonicalExcerptId")}):
+            or current.get("poetryPleaseItemId") not in {None, "", receipt.get("canonicalExcerptId"), *chain_ids}):
         return {"ok": True, "saved": False, "reason": "excerpt_receipt_unverified"}
-    if current.get("handoffStatus") == "sent" and current.get("reconciliation"):
+    if (current.get("handoffStatus") == "sent" and current.get("reconciliation")
+            and current.get("poetryPleaseItemId") == receipt.get("canonicalExcerptId")):
         return {"ok": True, "saved": True, "alreadyVerified": True, "record": current}
     now = utc_now_iso()
     audit = {"checkedBy": payload["checkedBy"], "checkedAt": now, "receipt": receipt,
              "previousStatus": current.get("handoffStatus"), "previousError": current.get("errorMessage"),
-             "previousHandedOffAt": current.get("handedOffAt"), "mode": "receipt_only_no_resend"}
+             "previousHandedOffAt": current.get("handedOffAt"),
+             "previousPoetryPleaseItemId": current.get("poetryPleaseItemId"), "mode": "receipt_only_no_resend"}
+    if current.get("reconciliation"):
+        audit["previousReconciliation"] = current["reconciliation"]
     record = {**current, "handoffStatus": "sent", "poetryPleaseItemId": receipt["canonicalExcerptId"],
               "errorMessage": "", "reconciliation": audit, "ledgerUpdatedAt": now}
     if (current.get("delivery") or {}).get("schemaVersion") == "1":

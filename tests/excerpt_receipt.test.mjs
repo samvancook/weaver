@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
-import {excerptFingerprint,findExcerptAcknowledgement,verifyExcerptReadback} from '../excerpt_receipt.mjs';
+import {excerptFingerprint,findExcerptAcknowledgement,verifyExcerptReadback,readSurvivingContent,verifySurvivingContent} from '../excerpt_receipt.mjs';
 const record={recordId:'handoff',sourceRecordId:'source',contentType:'EXC',author:'Poet',poemTitle:'Title',excerpt:'A line\nwith meaning.'};
 const health={ok:true,ledgers:[{id:'ledger',status:'completed',outcomes:[{sourceRecordId:'source',contentId:'EXC-ONE',canonicalExcerptId:'EXC-ONE',canonicalVideoId:'VIDEO',outcome:'created'}]}]};
 const body={imageId:'EXC-ONE',item:['Poet','Title','','EXC-ONE','','','','EXC','A line with meaning.']};
@@ -50,7 +50,7 @@ test('current worker evidence replaces old blank media fields without hiding hol
 });
 const server=readFileSync(new URL('../server.mjs',import.meta.url),'utf8');
 test('reconciliation rereads receipt, persists and reads back without an import',async()=>{
- const calls=[];const context={cleanSheetWhitespace:x=>String(x||'').trim(),excerptFingerprint,findExcerptAcknowledgement,verifyExcerptReadback,
+ const calls=[];const context={cleanSheetWhitespace:x=>String(x||'').trim(),excerptFingerprint,findExcerptAcknowledgement,verifyExcerptReadback,readSurvivingContent,verifySurvivingContent,
   poetryPleaseApiKey:'test',poetryPleaseApiUrl:'https://receiver.invalid/api',AbortSignal,
   getApprovedExcerptsExportFromSheets:async()=>({ok:true,records:[record]}),buildExcerptHandoffFromApprovedExportRecord:r=>r,buildPoetryPleaseExcerptRecord:r=>r,invalidateQueueSnapshots(){},
   syncWeaverRuntimeDb:async(action,payload)=>{calls.push({action,payload});return action==='reconcile_excerpt_handoff'?{saved:true}
@@ -68,7 +68,7 @@ test('absent runtime ledger requires unchanged approved source before receipt-on
  for(const changed of [false,true]) {
   const calls=[];let reads=0,saved=false;
   const source={...record,handoffStatus:'failed',errorMessage:'old 502'};
-  const context={cleanSheetWhitespace:x=>String(x||'').trim(),excerptFingerprint,findExcerptAcknowledgement,verifyExcerptReadback,
+  const context={cleanSheetWhitespace:x=>String(x||'').trim(),excerptFingerprint,findExcerptAcknowledgement,verifyExcerptReadback,readSurvivingContent,verifySurvivingContent,
    poetryPleaseApiKey:'test',poetryPleaseApiUrl:'https://receiver.invalid/api',AbortSignal,
    getApprovedExcerptsExportFromSheets:async()=>({ok:true,records:[++reads>1&&changed?{...source,excerpt:'Changed'}:source]}),buildExcerptHandoffFromApprovedExportRecord:r=>r,
    buildPoetryPleaseExcerptRecord:r=>r,invalidateQueueSnapshots(){},
@@ -107,7 +107,7 @@ test('ordinary reconciliation uses an exact seeded ledger handle, rereads conten
  const source={...record,sourceVideoFileId:'file'};const stored={...source,receiptLookup:lookup};
  for(const received of [true,false]){
   let saved=false;const urls=[];
-  const context={cleanSheetWhitespace:x=>String(x||'').trim(),excerptFingerprint,findExcerptAcknowledgement,findExactExcerptAcknowledgement,verifyExcerptReadback,poetryPleaseApiKey:'key',poetryPleaseApiUrl:'https://receiver.invalid/api',AbortSignal,
+  const context={cleanSheetWhitespace:x=>String(x||'').trim(),excerptFingerprint,findExcerptAcknowledgement,findExactExcerptAcknowledgement,verifyExcerptReadback,readSurvivingContent,verifySurvivingContent,poetryPleaseApiKey:'key',poetryPleaseApiUrl:'https://receiver.invalid/api',AbortSignal,
    getApprovedExcerptsExportFromSheets:async()=>({ok:true,records:[source]}),buildExcerptHandoffFromApprovedExportRecord:r=>r,buildPoetryPleaseExcerptRecord:r=>r,
    videoFamilyForFile:()=>null,poetryPleaseVideoIdForSourceFile:()=> 'VIDEO',invalidateQueueSnapshots(){},
    syncWeaverRuntimeDb:async action=>{if(action==='reconcile_excerpt_handoff'){saved=true;return{saved:true};}if(action==='get_video_curation_gates')return{records:[]};return{records:[saved?{...stored,handoffStatus:'sent',poetryPleaseItemId:'EXC-ONE'}:stored]};},
