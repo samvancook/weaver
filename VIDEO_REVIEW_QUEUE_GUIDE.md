@@ -37,6 +37,19 @@ Administrators can maintain each event's finished-edit search scope and resolve 
 
 Poetry Please owns receiver media verification, caption approval and registration of additional renditions for an already received video. Calendar readiness requires fresh receiver evidence tying the selected media and approved caption to the canonical video. Weaver review completion or a collected excerpt alone does not establish that readiness.
 
+## Assign video reviews inside Weaver
+
+The narrow **Videos → Assign reviews** upgrade is implemented for review and is
+not deployed yet. Staff choose an existing event and work emails, preview the
+split, then choose **Assign and email** to save assignments and send Mandrill
+notifications. The fixed target is five independent reviewers. Existing ratings,
+active assignments and publication restrictions are respected. The progress table
+includes people who have not started and shows email outcomes separately.
+
+This slice adds no due dates, automatic reminders or new review portal. It is
+video curation only; excerpt approvals still use the scoped links below. Full
+operator behavior, safety limits and release status: [Assign reviews](docs/review-assignments.md).
+
 ## Share an excerpt-review assignment
 
 Open **Review excerpts for this video** on a video card to review that recording's pending excerpts. In the video-excerpt review queue, choose a video or event and click **Copy review link** to share the exact selected scope. A link can also cover a bounded group of video file IDs:
@@ -47,4 +60,4 @@ The link opens batch excerpt review automatically, shows the requested scope and
 
 An invalid link displays an error. An empty assignment reports that its exact videos have no available pending excerpts; it does not switch to unrelated work or claim caption approval. **Leave assignment and open Weaver** exits the scope explicitly. Links contain file IDs rather than reviewer emails, credentials or excerpt text.
 
-These are shared task destinations. Named assignees, due dates and task-level completion tracking remain future work; sharing a link does not assign a person or change their access. Existing event `videoSet` links still open video rating and gathering, which is a separate action from excerpt approval.
+These are shared task destinations. Named assignment/progress support for video ratings is prepared separately; excerpt-approval assignees and due dates remain future work; sharing a link does not assign a person or change their access. Existing event `videoSet` links still open video rating and gathering, which is a separate action from excerpt approval.
