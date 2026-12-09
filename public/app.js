@@ -1761,6 +1761,7 @@ function filterGatheringVideoPlaylist({advance=false}={}) {
   playlist.view=videoReviewView();
   playlist.items=filterVideoReviewItems(playlist.allItems,playlist.view,playlist.reviewerEmail,
     elements.gatheringVideoSearch?.value||'',elements.gatheringVideoStatusFilter?.value||'');
+  if(contributorShellParams.has('reviewFiles')&&playlist.view==='todo') playlist.items=playlist.items.filter(item=>Number(item.reviewProgress?.reviewerCount||0)<5&&!item.publicationRestricted&&item.libraryStatus!=='sent');
   playlist.requestedVideoReviewed=false;playlist.requestedVideoUnavailable=false;
   const requestedFile=contributorShellParams.get('video');
   if(requestedFile && (!contributorShellParams.get('videoSet')||playlist.prioritySetId===contributorShellParams.get('videoSet'))){
@@ -2415,9 +2416,10 @@ async function loadGatheringVideoPlaylist({ auto = false } = {}) {
     if (reviewerEmail !== (elements.gatheringEmail?.value.trim() || "")) {
       throw new Error("Reviewer email changed; load the playlist again.");
     }
-    const allItems = Array.isArray(result.items)
+    let allItems = Array.isArray(result.items)
       ? result.items.map(item => normalizeVideoPlaylistItem(item, result.eventName)).filter(item => item.author || item.poemTitle)
       : [];
+    if(contributorShellParams.has('reviewFiles')) allItems=WeaverAssignmentScope.scope(allItems,window.location.search,prioritySetId);
     if (!allItems.length && formUrl) throw new Error("No playlist items were found in that form.");
     const items=allItems;
     currentGatheringVideoPlaylist={formUrl,prioritySetId:cleanSheetWhitespace(result.prioritySetId||prioritySetId),

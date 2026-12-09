@@ -11,7 +11,7 @@
     })();
   </script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
-  <link rel="stylesheet" href="/style.css?v=20261110-unified-video-review" />
+  <link rel="stylesheet" href="/style.css?v=20261209-assign-reviews" />
 </head>
 <body>
   <div class="shell">
@@ -455,6 +455,18 @@
           <button class="button" id="video-open-review" type="button">Review videos</button>
           <button class="button button--secondary" id="video-open-excerpts" type="button">Review video excerpts</button>
         </div>
+        <details id="assign-reviews" class="video-progress-management">
+          <summary>Assign reviews</summary>
+          <p class="hint">Assign the reviews still needed to reach five independent reviewers per video. Existing reviews, assignments and publication restrictions are preserved. Staff access is required.</p>
+          <button id="assign-reviews-load" type="button" class="button button--secondary">Load assignment tools</button>
+          <label for="assign-reviews-event">Event</label><select id="assign-reviews-event"><option value="">Load events first</option></select>
+          <label for="assign-reviews-emails">Staff work emails</label><textarea id="assign-reviews-emails" rows="3" placeholder="One per line, or separated by commas"></textarea>
+          <label for="assign-reviews-cap">Maximum new reviews per person (0 means no cap)</label><input id="assign-reviews-cap" type="number" min="0" max="200" step="1" value="0">
+          <div class="toolbar"><button id="assign-reviews-plan" type="button" class="button">Preview assignments</button><button id="assign-reviews-commit" type="button" class="button button--accent" hidden>Assign and email</button></div>
+          <p id="assign-reviews-status" role="status">Loading and previewing send nothing. Assignment emails are sent only when you choose Assign and email.</p>
+          <div id="assign-reviews-preview" class="video-progress-table-wrap"></div>
+          <h3>Assignment progress and emails</h3><p class="hint">Email acceptance or queuing by Mandrill does not confirm inbox delivery.</p><button id="assign-reviews-refresh" type="button" class="button button--secondary">Refresh assignment progress</button><div id="assign-reviews-progress" class="video-progress-table-wrap"></div>
+        </details>
         <details class="video-progress-management" id="video-progress-management" open>
           <summary>Video curation progress and scoreboard</summary>
           <section class="video-progress-dashboard" aria-labelledby="video-progress-title">
@@ -655,6 +667,8 @@
     </main>
   </div>
 
-  <script src="/app.js?v=20261118-current-video-status"></script>
+  <script src="/review-assignment-scope.js?v=20261209"></script>
+  <script src="/app.js?v=20261209-assign-reviews"></script>
+  <script src="/review-assignments.js?v=20261209"></script>
 </body>
 </html>

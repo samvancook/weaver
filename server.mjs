@@ -1,3 +1,6 @@
+import {createAssignmentService} from './review_assignments.mjs';
+import {createAssignmentStore} from './review_assignment_store.mjs';
+import {sendAssignmentMail} from './review_assignment_mail.mjs';
 import {videoEventCurationMilestone} from "./video_event_milestone.mjs";
 import {refreshAcceptedVideoReceipt} from './video_receipt_refresh.mjs';
 import {groupVideoVersionFiles, videoPerformanceContext, videoFamilyForFile, candidateMatchesVideoSource, listVideoVersionSetFiles} from "./video_version_families.mjs";
@@ -230,6 +233,9 @@ const ADMIN_MUTATION_PATHS = new Set([
   "/api/save-graphics-qc",
   "/api/save-review-single",
   "/api/save-reviews",
+  "/api/admin/review-assignments/preview",
+  "/api/admin/review-assignments/commit",
+  "/api/admin/review-assignments/send-unsent",
   "/api/admin/video-pipeline/run",
   "/api/admin/video-media-links", "/api/admin/video-media-scope", "/api/admin/video-media-resolutions",
   "/api/admin/video-curation-gates",
@@ -2445,6 +2451,26 @@ async function loadVideoReviewLibrary(reviewerEmail = "", prioritySetId = "") {
       remainingCount:results[i].filter(item=>item.needsPriorityReview&&!item.review?.rating).length,
       reviewedCount:results[i].filter(item=>item.review?.rating).length}))};
 }
+
+// Assignments steer existing review work; they never save ratings or change release policy.
+async function assignmentItems(eventId) {
+  const [library, saved] = await Promise.all([loadVideoReviewLibrary('', eventId), syncWeaverRuntimeDb('get_curation_reviews', {})]);
+  if (!library.ok || !saved.ok || !Array.isArray(saved.records)) throw Error('Current review evidence is unavailable. Nothing was assigned.');
+  const files = library.items.map(item => ({id:item.sourceFileId,name:item.sourceFileName,reviewSourceFileIds:item.versionSourceFileIds || [item.sourceFileId]}));
+  const reviews = reconcileVideoReviews(files, saved.records.filter(r=>r.prioritySetId===eventId));
+  return library.items.map(item => {
+    const voters = [...new Set(reviews.filter(r=>r.sourceFileId===item.sourceFileId && ['dislike','meh','like','moved_me'].includes(r.rating)).map(r=>cleanSheetWhitespace(r.reviewerEmail).toLowerCase()).filter(Boolean))].sort();
+    if(voters.length!==Number(item.reviewProgress.reviewerCount)) throw Error('Independent review evidence differs from the current library. Resolve the source identities before assigning.');
+    return {id:item.sourceFileId,title:item.poemTitle,author:item.author,voters,restricted:item.publicationRestricted,sent:item.libraryStatus==='sent'||Boolean(item.pipeline?.canonicalVideoId)};
+  });
+}
+const reviewAssignmentService = createAssignmentService({
+  store:createAssignmentStore({getToken:getServiceAccountAccessToken}),
+  getItems:assignmentItems,getEvent:id=>PRIORITY_VIDEO_SETS.get(id),baseUrl:weaverPublicBaseUrl,
+  allowedDomains:String(process.env.WEAVER_ASSIGNMENT_EMAIL_DOMAINS||'buttonpoetry.com').split(',').map(v=>v.trim().toLowerCase()).filter(Boolean),
+  mailConfigured:()=>Boolean(String(process.env.MANDRILL_AUTHOR_INVITE_API_KEY||'').trim()),
+  mail:args=>sendAssignmentMail({...args,apiKey:String(process.env.MANDRILL_AUTHOR_INVITE_API_KEY||'').trim()})
+});
 
 async function loadPriorityVideoSet(prioritySetId, reviewerEmail = "") {
   const set = PRIORITY_VIDEO_SETS.get(cleanSheetWhitespace(prioritySetId));
@@ -9418,6 +9444,21 @@ const server = http.createServer(async (req, res) => {
       || url.pathname.startsWith("/api/admin/video-curation")) {
     try { await refreshFootageEventSets(); }
     catch(error) { return sendJson(res,503,{ok:false,error:error.message}); }
+  }
+
+  if (url.pathname.startsWith('/api/admin/review-assignments/')) {
+    try {
+      const admin=req.weaverAdmin||await verifyAdministrativeCaller(req);
+      await refreshFootageEventSets();
+      const action=url.pathname.split('/').at(-1);
+      if(req.method==='GET'&&action==='options') return sendJson(res,200,{ok:true,target:5,mailConfigured:Boolean(process.env.MANDRILL_AUTHOR_INVITE_API_KEY),events:[...PRIORITY_VIDEO_SETS.values()].map(s=>({id:s.id,label:s.label})).sort((a,b)=>a.label.localeCompare(b.label))});
+      if(req.method==='GET'&&action==='progress') return sendJson(res,200,{ok:true,batches:await reviewAssignmentService.progress()});
+      if(req.method!=='POST'||!['preview','commit','send-unsent'].includes(action)) return sendJson(res,405,{ok:false,error:'Unsupported assignment operation.'});
+      const body=await readRequestBody(req);if(body.length>12000) return sendJson(res,413,{ok:false,error:'Assignment request is too large.'});
+      const payload=JSON.parse(body||'{}');
+      const result=action==='preview'?await reviewAssignmentService.preview(payload):action==='commit'?await reviewAssignmentService.commit(payload,admin.email):await reviewAssignmentService.sendUnsent(payload.batchId);
+      return sendJson(res,200,{ok:true,...(action==='send-unsent'?{batch:result}:result)});
+    }catch(error){return sendJson(res,Number(error.statusCode||400),{ok:false,error:error.message});}
   }
 
   if (url.pathname === "/api/intake/priority-video-sets" && req.method === "GET") {
