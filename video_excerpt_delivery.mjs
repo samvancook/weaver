@@ -7,7 +7,7 @@ export async function runVideoExcerptDeliveries({db,loadApproved,canSend,send,in
  const started=now(),result=await db('get_video_excerpt_delivery_queue',{});if(!result.ok)throw Error('Durable excerpt queue unavailable');
  const ids=new Set(recordIds),work=(result.records||[]).filter(r=>(!ids.size||ids.has(r.recordId))&&['queued','waiting_video','sending','needs_reconciliation','acknowledged'].includes(r.delivery?.state))
   .sort((a,b)=>String(a.delivery.checkedAt||a.delivery.queuedAt).localeCompare(String(b.delivery.checkedAt||b.delivery.queuedAt))||a.recordId.localeCompare(b.recordId));
- const isReceipt=r=>['acknowledged','needs_reconciliation'].includes(r.delivery.state)||r.delivery.state==='sending'&&r.delivery.leaseExpiresAt*1000<=now();
+ const isReceipt=r=>Boolean(r.poetryPleaseItemId)||['acknowledged','needs_reconciliation'].includes(r.delivery.state)||r.delivery.state==='sending'&&r.delivery.leaseExpiresAt*1000<=now();
  const receipts=work.filter(isReceipt),unsent=work.filter(r=>!isReceipt(r));
  // Give an existing receiver outcome a chance to close before another send,
  // while reserving the second slot for unsent work when both lanes have work.
@@ -24,7 +24,7 @@ export async function runVideoExcerptDeliveries({db,loadApproved,canSend,send,in
    await touch(record,approved?'source_changed':'approval_withdrawn','Current approval or source version changed; review before delivery');summary.held++;continue;
   }
   if(record.delivery.state==='sending'){const expired=await touch(record,'expired','Prior worker stopped; check receiver before any further send');if(!expired.saved)continue;record=expired.record;}
-  if(['acknowledged','needs_reconciliation'].includes(record.delivery.state)){
+  if(record.poetryPleaseItemId||['acknowledged','needs_reconciliation'].includes(record.delivery.state)){
    try{await inspect(record);summary.received++;}catch(e){await touch(record,'inspection_failed',e.message);summary.held++;}continue;
   }
   let parent;try{parent=await canSend(approved);}catch(e){await touch(record,'waiting_video',e.message);summary.held++;continue;}
