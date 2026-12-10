@@ -1186,3 +1186,9 @@ kbd {
 .video-library-list [aria-current="true"] { outline: 2px solid currentColor; outline-offset: -2px; }
 
 #gathering-video-status-field[hidden], #gathering-video-library-results[hidden] { display: none; }
+
+/* Assign reviews uses the existing video workspace and table styling. */
+#assign-reviews label {display:block;margin-top:1rem;font-weight:600}
+#assign-reviews textarea,#assign-reviews select,#assign-reviews input {width:100%;box-sizing:border-box;font:inherit;padding:.6rem}
+#assign-reviews pre {white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}
+#assign-reviews td {overflow-wrap:anywhere}

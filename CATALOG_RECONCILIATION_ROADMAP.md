@@ -1,5 +1,19 @@
 # Catalog Identity and Reconciliation Roadmap
 
+## Roadmap status — 2026-12-08
+
+The current operating roadmap and private reconciliation evidence are in the Codex shared drive, Weaver, START HERE. Weaver remains in 1.0 maintenance-only scope. This file preserves dated implementation/source research; it is not an instruction to repeat imports, deploy a bundled catalog, or execute historical backfills.
+
+The supported live Catalog listing migration is complete. Book intake consumes live Catalog book/poem/text identity with explicit fallback/unavailable states. Publishing-order metadata does not prove poem readability. The October BBFR/WG missing-book and bundled-database-only descriptions below are historical and superseded, not current blockers. Recheck current availability and edition evidence for the next intake before claiming readiness.
+
+Active work is to refresh the upcoming season's readable-source preflight and validate owner returns for unresolved source/poem-key mappings. Previously verified mappings and their Warehouse handback stay closed. Apply only evidence-backed mappings after exact source/version checks, preserve existing keys and provenance, and verify readback. Catalog owns ambiguous book/edition/source decisions; Weaver owns validation and guarded changes to Weaver records.
+
+No new local database, manual manuscript-import step, broad backfill, schema expansion or feature is required by this roadmap update. Historical extracted sources and intentionally set-aside editions are not automatically approved intake. Broader legacy Sheet retirement remains deferred and must not be represented as complete without its own end-to-end acceptance.
+
+## Historical implementation and source record
+
+All sections below retain their original dates. “Current”, “next”, “remaining” and “open” in those sections refer to their dated observations, not today's queue or permission to act. The shared-drive current roadmap and exact authoritative source readback govern when older statements conflict.
+
 ## Current status — 2026-11-05
 
 The supported Catalog listing migration is complete. `catalog_live.py` reads `GET /books?readable=true&limit=500&after=0`, follows the stable cursor to the final page, and rejects incomplete or mixed-revision results. `catalogRevision` accompanies live intake options; a failed lookup retains the explicitly labeled cached fallback with no live revision. Readiness labels are unchanged. Active poem-key counts are not represented as poem-text counts.

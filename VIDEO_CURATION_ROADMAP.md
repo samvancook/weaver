@@ -1,6 +1,25 @@
 # Weaver Video Curation Roadmap
 
-Last reviewed: 2026-11-10 (video review consolidation)
+## Roadmap status — 2026-12-08
+
+Weaver 1.0 bounded stabilization is complete under the November 30 acceptance. Work is maintenance and existing-content resolution; no new product features are planned in this closeout. The current operating roadmap and private per-record evidence are in the Codex shared drive, Weaver, START HERE. Its December 8 roadmap section governs over the dated entries below.
+
+Priority order:
+
+1. Keep the documentation current, separating completed acceptance, active Weaver maintenance, owner dependencies and deferred proposals.
+2. Inspect the remaining existing video review/media/scope cohorts from fresh authoritative records, then assign the actual content work using existing links and workflows. Historical counts are not a current queue inventory.
+3. Recheck the upcoming book intake through the supported live Catalog contract. Publishing metadata alone is not readable poem text.
+4. Maintain scheduled processing, exact delivery receipts, backup execution and the tested cloud recovery path.
+
+Dependency work remains conditional: receiver survivor lookup/PR #131, Catalog identity decisions, and PP/Calendar-owned implementation. A posted handoff is not an accepted or completed return. Known receiver records must not be resent or re-imported to satisfy a missing receipt. Keep canonical/source identity, approvals and prior failure evidence intact.
+
+Recorded closeouts include the review consolidation, reviewer-average scoring without an excerpt bonus, the approved 8.5/five-reviewer rule, durable excerpt processing, bounded Calendar acceptance, QC consistency and tested cloud recovery. These are dated acceptances, not a fresh audit of every live record. Closed Click/Waterfall and BPL media cases must not be reopened from older text below.
+
+Historical curation backfill, broader legacy Sheet retirement and coverage-screen redesign remain deferred. Do not interpret old implementation suggestions as new authorization or active 1.0 requirements.
+
+## Historical implementation and release record
+
+All subsequent sections retain their original observation dates. Labels such as “current”, “remaining”, “next” and “pending” below describe that date only. They are not current execution instructions; consult the shared-drive roadmap and exact current records before acting. This documentation update does not deploy code or change data.
 
 ## Consolidated video review — 2026-11-10
 

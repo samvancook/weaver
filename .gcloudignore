@@ -10,6 +10,9 @@
 !public/**
 
 !server.mjs
+!review_assignments.mjs
+!review_assignment_store.mjs
+!review_assignment_mail.mjs
 !book_intake_claim.mjs
 !book_intake_readiness.mjs
 !weaver_progress_auth.mjs
