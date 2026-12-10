@@ -20,7 +20,7 @@ function harness(rows = new Map([[2,row('source-2')],[3,row('source-3')]])) {
     SHEET_SOURCE_CONFIG:vm.runInNewContext('('+server.match(/const SHEET_SOURCE_CONFIG = (\{[\s\S]*?^\});/m)[1]+')'),
     cleanSheetWhitespace: value=>String(value||'').trim().replace(/\s+/g,' '),
     fetchSheetValuesServer: async range=> { const n=Number(range.match(/!A(\d+)/)[1]);calls.push(['read',n]);return rows.has(n)?[rows.get(n)]:[]; },
-    getCanonicalGraphicsBookAuthorMap: async()=>new Map(),parseIntakeMetadataFromNotes:()=>({}),
+    getPublishingBooksByKey: async()=>new Map(),getCanonicalGraphicsBookAuthorMap: async()=>new Map(),parseIntakeMetadataFromNotes:()=>({}),
     buildPendingRecordFromSheetRow: cells=>({recordId:cells[24],author:cells[25],title:cells[26],excerptText:cells[27],bookTitle:cells[28]}),
     buildCorrectionRecordFromSheetRow: ()=>null,resolveGraphicsAuthor:v=>v,
     resolvePublishingBookMeta:()=>({bookShortener:'BOOK',releaseCatalog:'Fall'}),normalizeExcerptContentType:v=>v,
@@ -216,4 +216,18 @@ test('omitted overrides are preserved and an explicitly cleared override reverts
  assert.equal(kept.author,'Poet');assert.equal(kept.correctedAuthor,'Prior override');assert.equal(kept.excerptText,'Original excerpt');assert.equal(kept.correctedExcerpt,'Prior words');
  const cleared=await h.context.enrichAcceptedExcerptUpdate({...update(),correctedAuthor:'',correctedTitle:'',correctedBookTitle:'',correctedExcerpt:''});
  assert.equal(cleared.author,'Poet');assert.equal(cleared.title,'Poem');assert.equal(cleared.bookTitle,'Book');assert.equal(cleared.excerptText,'Original excerpt');assert.equal(cleared.correctedExcerpt,'');
+});
+
+test('a cold review save loads publishing metadata before enrichment and handoff construction',async()=>{
+  const h=harness();let loaded=false,releaseLoad;
+  const pending=new Promise(resolve=>{releaseLoad=resolve;});
+  h.context.getPublishingBooksByKey=async()=>{h.calls.push(['publishing_load']);await pending;loaded=true;};
+  h.context.resolvePublishingBookMeta=()=>loaded?{bookShortener:'FIX',releaseCatalog:'Spring 2027'}:null;
+  const saved=h.context.saveReviewsToSheets([update()]);
+  await Promise.resolve();
+  assert.ok(!h.calls.some(c=>['write','ledger','queue'].includes(c[0])));
+  releaseLoad();await saved;
+  const normalized=h.calls.find(c=>c[0]==='queue')[1][0];
+  assert.equal(normalized.bookShortener,'FIX');assert.equal(normalized.releaseCatalog,'Spring 2027');
+  assert.equal(h.calls.filter(c=>c[0]==='queue').length,1);
 });

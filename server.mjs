@@ -8150,6 +8150,8 @@ async function enrichAcceptedExcerptUpdate(update) {
   if (!sourceRow || sourceRow < SHEET_SOURCE_CONFIG.startRow) {
     return normalized;
   }
+  // Save paths must load publishing metadata themselves, including after a cold start.
+  await getPublishingBooksByKey();
   const range = `'${sourceSheetName.replace(/'/g, "''")}'!A${sourceRow}:BM${sourceRow}`;
   const values = await fetchSheetValuesServer(range);
   const row = Array.isArray(values) ? values[0] : null;
