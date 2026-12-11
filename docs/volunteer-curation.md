@@ -56,28 +56,33 @@ project on its no-cost Spark plan. Readback identifies subtype `FIREBASE_AUTH`.
 No billing account was attached or changed. The earlier API error is not a
 reason to require paid billing for this basic-auth setup.
 
-Providers remain disabled. Google provider activation is prepared but not saved;
-Apple and email-link setup and approved-account acceptance remain outstanding.
-No provider, account or auth email was created. Do not call the volunteer rollout
-complete until a configured-project login, active-roster admission, off-roster
-refusal and admin-route refusal have been verified. The existing source workbooks
+Google and email-link providers are configured in Firebase, and
+`weaver.buttonpoetry.com` is an authorized sign-in domain. Apple is deferred by
+the owner's instruction and is omitted from the curator screen. Real sign-in
+email initiation and curator notification emails remain disabled. Do not call
+the volunteer rollout complete until a configured-project login, active-roster
+admission, off-roster refusal and admin-route refusal have been verified. The existing source workbooks
 are readable through the Sheets connector. Current SheetIndex contains 26 unique
 workbooks; recompute the migration acceptance counts from all indexed sources
 rather than reusing the handoff's historical 25-workbook replay totals.
 
 Once configured, bind `WEAVER_CURATION_FIREBASE_CONFIG` to the public Firebase
 web configuration for this project and set `WEAVER_CURATION_PROVIDERS` to the
-verified enabled provider IDs (`google.com`, `apple.com`). Keep it absent until
-then: the page clearly says sign-in is being prepared, without loading auth.
-Google and Apple require the project's actual provider configuration, allowed
-domains and OAuth settings. Apple also requires the owner's Apple Developer
-Service ID, Team ID, key ID and private key configured at Firebase; never put
-that key in Weaver source, browser assets or receipts.
+verified enabled methods (`google.com,emailLink`). The value `emailLink`
+describes the passwordless email method enabled in Firebase's Email provider;
+it is not a separate OAuth provider. Keep configuration absent until the
+project's actual provider and authorized-domain setup has been verified. The
+client configuration is public web configuration, never a provider secret.
+Apple remains disabled and requires no credentials for this rollout.
 
 `WEAVER_CURATOR_SIGNIN_EMAIL_ENABLED` defaults to false. It controls the Firebase
-email-link initiation UI and is separate from curator notifications. Do not
-enable or test a real email flow until authorized. Completing an existing link
-requires the recipient email and does not obtain an administrator token.
+email-link initiation UI and is separate from curator notifications. A paused
+button explains that email-link sign-in is configured but sending is paused.
+Do not enable or test a real email flow until authorized. Completing an existing
+link remains possible while new email sending is paused, requires the recipient
+email, retains event scope and removes authentication parameters from the URL.
+It does not obtain an administrator token. Synthetic tests exercise completion
+and sending separately with a fake SDK and send no real messages.
 
 ## Mail: disabled until approved
 
