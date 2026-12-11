@@ -10,6 +10,8 @@ RUN npm install --omit=dev
 
 COPY public ./public
 COPY server.mjs ./server.mjs
+COPY video_review_input.mjs ./
+COPY curation_store.mjs volunteer_auth.mjs volunteer_curation.mjs ./
 COPY review_assignments.mjs review_assignment_store.mjs review_assignment_mail.mjs ./
 COPY footage_event_intake.mjs footage_event_links.mjs footage_event_progress.mjs footage_helper_auth.mjs ./
 COPY book_intake_claim.mjs ./book_intake_claim.mjs

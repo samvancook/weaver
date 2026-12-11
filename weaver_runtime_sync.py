@@ -860,6 +860,10 @@ def upsert_curation_review(connection, payload: dict[str, Any]) -> dict[str, Any
     reviewer_email = normalize_text(source.get("reviewerEmail") or source.get("email")).lower()
     rating = normalize_text(source.get("rating")).lower()
     legacy_import = bool(source.get("legacyImport"))
+    numeric_score = source.get("numericScore") if source.get("ratingSource") == "numeric" else None
+    if numeric_score is not None:
+        if isinstance(numeric_score, bool) or not isinstance(numeric_score, (int, float)) or not 1 <= numeric_score <= 10:
+            raise ValueError("numericScore must be between 1 and 10")
     raw_legacy_score = source.get("legacyScore")
     legacy_score = None
     if raw_legacy_score not in (None, ""):
@@ -915,13 +919,17 @@ def upsert_curation_review(connection, payload: dict[str, Any]) -> dict[str, Any
         "bookTitle": normalize_text(source.get("bookTitle")),
         "reviewerEmail": reviewer_email,
         "rating": existing_rating if preserve_current_rating else (legacy_rating if legacy_import else rating),
-        "ratingSource": normalize_text(existing.get("ratingSource")) if preserve_current_rating else ("legacy_import" if legacy_import else "current"),
+        "ratingSource": normalize_text(existing.get("ratingSource")) if preserve_current_rating else ("legacy_import" if legacy_import else ("numeric" if numeric_score is not None else "current")),
         "notes": str(existing.get("notes") or "") if preserve_current_rating else (str(source.get("legacyNotes") or "") if legacy_import else str(source.get("notes") or "")),
         "excerptRecordIds": sorted(excerpt_record_ids),
         "status": "reviewed",
         "createdAt": normalize_text(existing.get("createdAt")) or now,
         "updatedAt": now,
     }
+    if not preserve_current_rating:
+        record.pop("numericScore", None)
+        if numeric_score is not None:
+            record["numericScore"] = numeric_score
     if legacy_score is not None:
         record.update({
             "legacyScore": legacy_score,

@@ -3,14 +3,15 @@ import {hostedVideoEvidenceMatches} from './video_hosted_media.mjs';
 import {createHash} from 'node:crypto';
 export const VIDEO_AUTO_POLICY=Object.freeze({version:'2026-11-13',minScore:8.5,minReviewers:5,minExcerpts:1});
 const clean=v=>String(v??'').trim();
-export function videoQualitySummary(reviews=[]){
+export function videoQualitySummary(reviews=[],{includeRatingSources=false}={}){
   const current=new Map();
   for(const review of reviews){const email=clean(review.reviewerEmail).toLowerCase();if(!email)continue;
     const prior=current.get(email);if(!prior||clean(review.updatedAt)>=clean(prior.updatedAt))current.set(email,review);}
-  const valid=[...current.values()].map(review=>{const legacy=clean(review.legacyScore);const score=review.ratingSource==='legacy_import'&&legacy!==''?Number(legacy):({dislike:2.5,meh:5,like:7.5,moved_me:10}[clean(review.rating).toLowerCase()]);return{review,score};}).filter(r=>Number.isFinite(r.score)&&r.score>=0&&r.score<=10);
+  const valid=[...current.values()].map(review=>{const raw=clean(review.ratingSource==='numeric'?review.numericScore:review.legacyScore);const score=review.ratingSource==='numeric'?(raw!==''?Number(raw):NaN):review.ratingSource==='legacy_import'&&raw!==''?Number(raw):({dislike:2.5,meh:5,like:7.5,moved_me:10}[clean(review.rating).toLowerCase()]);return{review,score};}).filter(r=>Number.isFinite(r.score)&&r.score>=0&&r.score<=10);
   const excerpts=new Set(valid.flatMap(r=>r.review.excerptRecordIds||[]).map(clean).filter(Boolean));
   const score=valid.length?Number((valid.reduce((sum,r)=>sum+r.score,0)/valid.length).toFixed(2)):0;
   return{reviewerCount:valid.length,excerptCount:excerpts.size,candidateScore:score,
+    ...(includeRatingSources?{ratingSourceCounts:valid.reduce((counts,{review})=>{const key=['numeric','legacy_import'].includes(review.ratingSource)?review.ratingSource:'button';counts[key]=(counts[key]||0)+1;return counts;},{button:0,numeric:0,legacy_import:0})}:{}),
     reviewComplete:valid.length>=VIDEO_AUTO_POLICY.minReviewers&&excerpts.size>=VIDEO_AUTO_POLICY.minExcerpts};
 }
 export const videoPipelineKey=c=>createHash('sha256').update(`${c.prioritySetId}|${c.sourceFileId}`).digest('hex').slice(0,32);

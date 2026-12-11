@@ -198,6 +198,8 @@
                 <option value="like">Like</option>
                 <option value="moved_me">Moved me</option>
               </select>
+              <input id="gathering-video-number" type="number" min="1" max="10" step="0.1" placeholder="Score, 1–10" hidden />
+              <button id="gathering-video-scale" type="button">Switch to numbers</button>
             </label>
             <label class="field field--span-3">
               <span>Curation Notes</span>
@@ -466,6 +468,11 @@
           <p id="assign-reviews-status" role="status">Loading and previewing send nothing. Assignment emails are sent only when you choose Assign and email.</p>
           <div id="assign-reviews-preview" class="video-progress-table-wrap"></div>
           <h3>Assignment progress and emails</h3><p class="hint">Email acceptance or queuing by Mandrill does not confirm inbox delivery.</p><button id="assign-reviews-refresh" type="button" class="button button--secondary">Refresh assignment progress</button><div id="assign-reviews-progress" class="video-progress-table-wrap"></div>
+          <h3>Volunteer curation</h3><p>Uses the event selected above. Opening an event sends nothing. Volunteers must be on the active curator roster.</p>
+          <div class="toolbar"><button id="curation-open" type="button">Open to curators</button><button id="curation-close" type="button">Close to curators</button></div>
+          <p id="curation-event-status" role="status"></p>
+          <label>Curator message <select id="curation-message-kind"><option value="new_event">New event</option><option value="reminder">Reminder</option><option value="thank_you">Thank you</option></select></label>
+          <button id="curation-preview" type="button">Preview curator email</button><pre id="curation-mail-preview"></pre><button id="curation-send" type="button" hidden>Send to active curators</button>
         </details>
         <details class="video-progress-management" id="video-progress-management" open>
           <summary>Video curation progress and scoreboard</summary>
@@ -668,7 +675,8 @@
   </div>
 
   <script src="/review-assignment-scope.js?v=20261209"></script>
-  <script src="/app.js?v=20261209-assign-reviews"></script>
+  <script src="/app.js?v=20261211-curation"></script>
   <script src="/review-assignments.js?v=20261209"></script>
+  <script src="/volunteer-admin.js?v=20261211"></script>
 </body>
 </html>

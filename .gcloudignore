@@ -10,6 +10,10 @@
 !public/**
 
 !server.mjs
+!video_review_input.mjs
+!curation_store.mjs
+!volunteer_auth.mjs
+!volunteer_curation.mjs
 !review_assignments.mjs
 !review_assignment_store.mjs
 !review_assignment_mail.mjs

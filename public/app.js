@@ -116,6 +116,7 @@ const elements = {
   gatheringVideoBook: document.getElementById("gathering-video-book"),
   gatheringVideoEvent: document.getElementById("gathering-video-event"),
   gatheringVideoScore: document.getElementById("gathering-video-score"),
+  gatheringVideoNumber: document.getElementById('gathering-video-number'),
   gatheringVideoScoreNotes: document.getElementById("gathering-video-score-notes"),
   gatheringVideoQuote: document.getElementById("gathering-video-quote"),
   gatheringVideoQuote2: document.getElementById("gathering-video-quote-2"),
@@ -1677,6 +1678,7 @@ function applyGatheringVideoPlaylistItem(item, { preserveQuote = false } = {}) {
   }
   if (!preserveQuote && elements.gatheringVideoScore) {
     elements.gatheringVideoScore.value = item.review?.rating || "";
+    if(elements.gatheringVideoNumber)elements.gatheringVideoNumber.value=item.review?.ratingSource==='numeric'?item.review.numericScore:'';
   }
   if (!preserveQuote && elements.gatheringVideoScoreNotes) {
     elements.gatheringVideoScoreNotes.value = item.review?.notes || "";
@@ -2074,6 +2076,7 @@ function renderVideoCurationCandidates() {
       <summary><strong>${rankByCandidate.get(candidate)}. ${escapeHtml(candidate.sourceFileName || "Untitled video")}</strong> · Score ${Number(candidate.candidateScore || 0).toFixed(2)} · ${Number(candidate.reviewCount || 0)} reviews · ${candidate.excerptRecordIds.length} excerpts</summary>
       <p>${escapeHtml(candidate.prioritySetLabel || "")} · ${escapeHtml(candidate.sourceMediaType || "unknown")}${candidate.sourceMediaTypeReason ? " · " + escapeHtml(candidate.sourceMediaTypeReason) : ""} · Reviewer average ${Number(candidate.baseScore || 0).toFixed(2)}${candidate.isEligible ? "" : " · Below candidate threshold"}</p>
       <p role="status"><strong>${escapeHtml(videoPipelineNextStep(candidate))}</strong></p>
+      ${candidate.ratingSourceCounts?`<p>Rating sources: ${Number(candidate.ratingSourceCounts.button||0)} buttons · ${Number(candidate.ratingSourceCounts.numeric||0)} numeric · ${Number(candidate.ratingSourceCounts.legacy_import||0)} imported</p>`:''}
       <p><a href="https://drive.google.com/file/d/${encodeURIComponent(candidate.sourceFileId)}/view" target="_blank" rel="noopener noreferrer">Open source video</a></p>
       ${(candidate.footageConnections || []).length ? `<p>Footage inventory: ${candidate.footageConnections.map(c => `${escapeHtml(c.inventoryEventName)} · source row ${Number(c.sourceRow)}${c.originalMediaFileId ? ` · <a href="https://drive.google.com/file/d/${encodeURIComponent(c.originalMediaFileId)}/view" target="_blank" rel="noopener noreferrer">OM source</a>` : ""}${c.finishedVideoFileId ? ` · <a href="https://drive.google.com/file/d/${encodeURIComponent(c.finishedVideoFileId)}/view" target="_blank" rel="noopener noreferrer">FV deliverable</a>` : ""}`).join("; ")}</p>` : ""}
       ${candidate.existingCanonicalVideoId ? `<p>Existing Poetry Please video: ${escapeHtml(candidate.existingCanonicalVideoId)}. Additional resolutions and formats need a verified rendition registration. This send form does not replace the primary video.</p>` : ""}
@@ -2335,6 +2338,8 @@ function setVideoReviewSaveStatus(message) {
   setStatus(message);
 }
 function setVideoReviewSaving(value) {
+  if(elements.gatheringVideoNumber)elements.gatheringVideoNumber.disabled=value;
+  if(typeof document!=='undefined')document.getElementById('gathering-video-scale').disabled=value;
   videoReviewSaving=value;
   for(const field of [elements.gatheringEmail,elements.gatheringVideoPrioritySet,elements.gatheringVideoView,elements.gatheringVideoSearch,elements.gatheringVideoStatusFilter,elements.gatheringVideoLoadPlaylist,elements.gatheringVideoPlaylistUrl,elements.gatheringVideoAuthor,elements.gatheringVideoTitle,elements.gatheringVideoBook,elements.gatheringVideoEvent,elements.gatheringVideoScore,elements.gatheringVideoScoreNotes,elements.gatheringVideoQuote,elements.gatheringVideoQuote2,elements.gatheringVideoQuote3])if(field)field.disabled=value;
   updateGatheringVideoPlaylistUi();
@@ -2400,6 +2405,7 @@ async function loadGatheringVideoPlaylist({ auto = false } = {}) {
     if (!auto) {
       setStatus("Loading video playlist...");
     }
+    if(!auto||googleAdminAccessToken)await loadStaffReviewProfile();
     const reviewerEmail = elements.gatheringEmail?.value.trim() || "";
     const result = await requestReviewApi(formUrl ? "/api/intake/video-playlist" : "/api/intake/video-library", {
       formUrl,
@@ -2459,11 +2465,15 @@ function buildGatheringVideoReviewPayload({ excerptRecordId = "" } = {}) {
     throw new Error("Load this video from a Weaver video set before saving its rating. Your entry has been kept.");
   }
   if(currentGatheringVideoPlaylist.reviewerEmail&&currentGatheringVideoPlaylist.reviewerEmail.toLowerCase()!==email.toLowerCase())throw new Error('Reload videos for this reviewer email before saving. Your entry has been kept.');
-  if (!rating) throw new Error("Choose a curation rating before continuing.");
+  const numberInput=elements.gatheringVideoNumber;
+  const numeric=staffReviewProfile?.scale==='numbers';
+  if(numeric&&(!numberInput.value||!numberInput.checkValidity()))throw new Error('Enter a score from 1 to 10 in steps of 0.1.');
+  if (!numeric&&!rating) throw new Error("Choose a curation rating before continuing.");
   return {
     mode: "video",
     email: email.toLowerCase(),
     rating,
+    ...(numeric?{numericScore:Number(numberInput.value)}:{}),
     notes: elements.gatheringVideoScoreNotes?.value.trim() || "",
     prioritySetId: item.prioritySetId || currentGatheringVideoPlaylist.prioritySetId,
     sourceFolderId: item.sourceFolderId,
@@ -2481,6 +2491,8 @@ function buildGatheringVideoReviewPayload({ excerptRecordId = "" } = {}) {
 }
 
 async function persistGatheringVideoReview(options = {}) {
+  const identity=await loadStaffReviewProfile();
+  if(currentGatheringVideoPlaylist?.reviewerEmail&&currentGatheringVideoPlaylist.reviewerEmail.toLowerCase()!==identity.email)throw new Error('Reload videos for your signed-in account before saving. Your entry is kept.');
   const payload=buildGatheringVideoReviewPayload(options),item=getCurrentGatheringVideoPlaylistItem(),playlist=currentGatheringVideoPlaylist,started=Date.now();
   let result;
   try{result=await postReviewApi('/api/intake/video-review',payload);}
@@ -2490,7 +2502,8 @@ async function persistGatheringVideoReview(options = {}) {
     try{
       const data=await requestReviewApi('/api/intake/video-playlist',{prioritySetId:payload.prioritySetId,reviewerEmail:payload.email},{timeoutMs:8000});
       const saved=data.items?.find(row=>row.sourceFileId===payload.sourceFileId)?.review;
-      if(!saved||saved.rating!==payload.rating||String(saved.notes||'')!==String(payload.notes||'')||Date.parse(saved.updatedAt)<started-5000||!Number.isFinite(Date.parse(saved.updatedAt)))throw error;
+      const scoreMatches=saved&&(payload.numericScore!==undefined?saved.ratingSource==='numeric'&&saved.numericScore===payload.numericScore:saved.rating===payload.rating&&saved.ratingSource!=='numeric');
+      if(!saved||!scoreMatches||String(saved.notes||'')!==String(payload.notes||'')||Date.parse(saved.updatedAt)<started-5000||!Number.isFinite(Date.parse(saved.updatedAt)))throw error;
       result={ok:true,record:saved,confirmedByReadback:true};
     }catch(_readError){throw error;}
   }
@@ -2604,7 +2617,8 @@ async function postReviewApi(path, payload) {
   const controller=new AbortController(),videoRequest=path==='/api/intake/video-review'||payload?.mode==='video';
   const timer=videoRequest?setTimeout(()=>controller.abort(),30000):null;
   try{
-    const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(payload||{}),...(videoRequest?{signal:controller.signal}:{})});
+    const send=path==='/api/intake/video-review'?adminFetch:fetch;
+    const response=await send(path,{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(payload||{}),...(videoRequest?{signal:controller.signal}:{})});
     let data;
     try{data=await response.json();}catch(error){if(controller.signal.aborted)throw error;throw new Error(path+' returned unreadable JSON.');}
     if(!response.ok||!data.ok)throw new Error(data.error||path+' failed.');
@@ -2937,6 +2951,7 @@ function resetGatheringAfterSubmit(mode) {
     if (elements.gatheringVideoQuote2) elements.gatheringVideoQuote2.value = "";
     if (elements.gatheringVideoQuote3) elements.gatheringVideoQuote3.value = "";
     if (elements.gatheringVideoScore) elements.gatheringVideoScore.value = "";
+    if(elements.gatheringVideoNumber)elements.gatheringVideoNumber.value='';
     if (elements.gatheringVideoScoreNotes) elements.gatheringVideoScoreNotes.value = "";
     if(currentGatheringVideoPlaylist?.allItems){
       filterGatheringVideoPlaylist({advance:videoReviewView()!=='todo'});
@@ -3435,7 +3450,7 @@ function buildGatheringPayload() {
     ].filter(Boolean);
     const bookTitle = elements.gatheringVideoBook?.value.trim() || "";
     const eventName = elements.gatheringVideoEvent?.value.trim() || "";
-    const curationRating = elements.gatheringVideoScore?.value.trim() || "";
+    const curationRating = staffReviewProfile?.scale==='numbers'?numericStaffRating():elements.gatheringVideoScore?.value.trim() || "";
     const curationNotes = elements.gatheringVideoScoreNotes?.value.trim() || "";
     const currentVideoItem = getCurrentGatheringVideoPlaylistItem();
     const sourceVideoUrl = currentVideoItem?.videoUrl || "";
@@ -3676,6 +3691,33 @@ async function getGoogleSheetsAccessToken() {
     });
   });
 }
+
+let staffReviewProfile=null;
+function numericStaffRating(){
+  const input=document.getElementById('gathering-video-number'),n=Number(input.value);
+  if(!input.value||!input.checkValidity())throw new Error('Enter a score from 1 to 10 in steps of 0.1.');
+  return n<3.75?'dislike':n<6.25?'meh':n<8.75?'like':'moved_me';
+}
+function showStaffReviewScale(){
+  const numbers=staffReviewProfile?.scale==='numbers';
+  document.getElementById('gathering-video-number').hidden=!numbers;
+  elements.gatheringVideoScore.hidden=numbers;
+  document.getElementById('gathering-video-scale').textContent=numbers?'Switch to buttons':'Switch to numbers';
+}
+async function loadStaffReviewProfile(){
+  const response=await adminFetch('/api/reviewer/me'),data=await response.json();
+  if(!response.ok||!data.ok)throw new Error(data.error||'Could not load your reviewer identity.');
+  staffReviewProfile=data;elements.gatheringEmail.value=data.email;showStaffReviewScale();return data;
+}
+document.getElementById('gathering-video-scale').addEventListener('click',async()=>{
+  try{
+    if(videoReviewSaving)return;
+    const old=await loadStaffReviewProfile(),response=await adminFetch('/api/reviewer/me',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({scale:old.scale==='numbers'?'buttons':'numbers'})}),data=await response.json();
+    if(!response.ok||!data.ok)throw new Error(data.error||'Could not save rating preference.');
+    staffReviewProfile=data;showStaffReviewScale();
+  }catch(error){setStatus(error.message);}
+});
+
 
 function setAdminAuthUi(message, pending = false) {
   if (elements.adminAuthStatus) elements.adminAuthStatus.textContent = message;

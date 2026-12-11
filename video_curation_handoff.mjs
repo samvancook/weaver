@@ -74,15 +74,15 @@ export function buildVideoReviewEvidence(files, records, currentFileId) {
       sourceFileName: clean(record.sourceFileName),
       mapping: clean(record.sourceFileId) === clean(currentFileId) ? "direct_file_id" : "filename_reconciliation",
       reviewerEmail: clean(record.reviewerEmail), rating: clean(record.rating),
-      ratingSource: clean(record.ratingSource), legacyScore: record.legacyScore ?? null, notes: record.notes || "",
+      ratingSource: clean(record.ratingSource), legacyScore: record.legacyScore ?? null, numericScore:record.numericScore??null, notes: record.notes || "",
       excerptRecordIds: [...new Set((record.excerptRecordIds || []).map(clean).filter(Boolean))],
       updatedAt: clean(record.updatedAt)
     }));
 }
 
 // Read models only: finishing a queue never writes a gate or sends media.
-export function videoReviewProgress(reviews = []) {
-  return videoQualitySummary(reviews);
+export function videoReviewProgress(reviews = [], options = {}) {
+  return videoQualitySummary(reviews, options);
 }
 
 export function videoLibraryStatus(progress, mediaType, releaseStatus, gate, identityConfirmed = true, mediaResolution = null) {

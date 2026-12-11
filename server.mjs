@@ -1,3 +1,7 @@
+import {acceptVideoReview} from './video_review_input.mjs';
+import {createCurationStore,curatorKey} from './curation_store.mjs';
+import {createVolunteerVerifier} from './volunteer_auth.mjs';
+import {createVolunteerCuration} from './volunteer_curation.mjs';
 import {createAssignmentService} from './review_assignments.mjs';
 import {createAssignmentStore} from './review_assignment_store.mjs';
 import {sendAssignmentMail} from './review_assignment_mail.mjs';
@@ -2440,7 +2444,7 @@ async function loadVideoReviewLibrary(reviewerEmail = "", prioritySetId = "") {
         videoReleaseStatus,publicationRestricted:Boolean(videoReleaseStatus),reviewProgress:progress,
         pipeline:publicVideoPipelineState(pipelineStates.get(videoPipelineKey({prioritySetId:set.id,sourceFileId:file.id}))),
         libraryStatus:status,needsPriorityReview:!progress.reviewComplete && status !== 'sent',
-        review:own ? {rating:own.rating,notes:own.notes||'',status:own.status,updatedAt:own.updatedAt,excerptRecordIds:own.excerptRecordIds||[]} : null
+        review:own ? {rating:own.rating,ratingSource:own.ratingSource,numericScore:own.numericScore??null,notes:own.notes||'',status:own.status,updatedAt:own.updatedAt,excerptRecordIds:own.excerptRecordIds||[]} : null
       };
     });
   }));
@@ -2470,6 +2474,19 @@ const reviewAssignmentService = createAssignmentService({
   allowedDomains:String(process.env.WEAVER_ASSIGNMENT_EMAIL_DOMAINS||'buttonpoetry.com').split(',').map(v=>v.trim().toLowerCase()).filter(Boolean),
   mailConfigured:()=>Boolean(String(process.env.MANDRILL_AUTHOR_INVITE_API_KEY||'').trim()),
   mail:args=>sendAssignmentMail({...args,apiKey:String(process.env.MANDRILL_AUTHOR_INVITE_API_KEY||'').trim()})
+});
+
+const curationStore=createCurationStore({getToken:getServiceAccountAccessToken});
+const verifyVolunteerCaller=createVolunteerVerifier({getRoster:async email=>(await curationStore.read('curators',curatorKey(email)))?.value});
+async function verifyVideoReviewer(req) {
+  return req.headers['x-weaver-session']==='curator'?verifyVolunteerCaller(req):verifyAdministrativeCaller(req);
+}
+const volunteerCuration=createVolunteerCuration({
+  store:curationStore,loadLibrary:loadVideoReviewLibrary,getEvent:id=>PRIORITY_VIDEO_SETS.get(id),saveReview:savePriorityVideoReview,
+  saveExcerpt:item=>appendExcerptGatheringRow({mode:'video',recordId:item.recordId,email:item.email,author:item.author,title:item.poemTitle,
+    quote:item.quote,sourceVideoUrl:item.videoUrl,eventName:item.eventName,bookTitle:item.bookTitle||''}),
+  baseUrl:weaverPublicBaseUrl,emailEnabled:()=>process.env.WEAVER_CURATOR_EMAIL_ENABLED==='true',
+  mail:args=>sendAssignmentMail({...args,tag:'weaver-volunteer-curation',apiKey:String(process.env.MANDRILL_AUTHOR_INVITE_API_KEY||'').trim()})
 });
 
 async function loadPriorityVideoSet(prioritySetId, reviewerEmail = "") {
@@ -2744,7 +2761,7 @@ async function getVideoCurationCandidates(prioritySetId = "") {
           && g.sourceReviewFileId === file.videoVersionFamily.reviewSourceFileId
           && g.poetryPleaseHandoff?.status === "sent_to_poetry_please") : null) || null;
       if (!reviews.length && !existingGate) return null;
-      const quality = videoReviewProgress(reviews);
+      const quality = videoReviewProgress(reviews,{includeRatingSources:true});
       const baseScore = quality.candidateScore;
       const excerptRecordIds = Array.from(new Set(reviews.flatMap(review => (
         Array.isArray(review.excerptRecordIds) ? review.excerptRecordIds : []
@@ -2803,6 +2820,7 @@ async function getVideoCurationCandidates(prioritySetId = "") {
         isEligible: !releaseStatus && candidateScore >= VIDEO_CURATION_CANDIDATE_THRESHOLD,
         excerptRecordIds,
         reviewCount: quality.reviewerCount,
+        ratingSourceCounts:quality.ratingSourceCounts,
         reviewEvidence: buildVideoReviewEvidence(files, Array.isArray(reviewsResult?.records) ? reviewsResult.records : [], sourceFileId),
         ratings: reviews.map(review => ({
           reviewId: cleanSheetWhitespace(review.reviewId),
@@ -2810,6 +2828,7 @@ async function getVideoCurationCandidates(prioritySetId = "") {
           rating: cleanSheetWhitespace(review.rating),
           ratingSource: cleanSheetWhitespace(review.ratingSource),
           legacyScore: review.legacyScore ?? null,
+          numericScore: review.numericScore ?? null,
           notes: String(review.notes || ""),
           excerptRecordIds: Array.isArray(review.excerptRecordIds) ? review.excerptRecordIds : [],
           excerptCount: Array.isArray(review.excerptRecordIds) ? review.excerptRecordIds.length : 0,
@@ -9323,6 +9342,45 @@ async function serveFile(res, filePath) {
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url || "/", `http://${req.headers.host}`);
 
+  if(url.pathname.startsWith('/api/curate/')||url.pathname.startsWith('/api/admin/curation/')||url.pathname==='/api/reviewer/me') {
+    res.setHeader('Cache-Control','no-store');
+    try {
+      if(url.pathname==='/api/curate/config'&&req.method==='GET'){
+        const config=JSON.parse(process.env.WEAVER_CURATION_FIREBASE_CONFIG||'null');
+        return sendJson(res,200,{ok:true,enabled:Boolean(config?.apiKey),firebase:config,providers:String(process.env.WEAVER_CURATION_PROVIDERS||'').split(',').filter(Boolean),emailSignInEnabled:process.env.WEAVER_CURATOR_SIGNIN_EMAIL_ENABLED==='true'});
+      }
+      if(url.pathname==='/api/curate/unsubscribe'&&req.method==='POST') {
+        const body=JSON.parse(await readRequestBody(req)||'{}');
+        return sendJson(res,200,await volunteerCuration.unsubscribe(body.token));
+      }
+      if(url.pathname.startsWith('/api/admin/curation/')){
+        const actor=await verifyAdministrativeCaller(req);
+        const body=req.method==='POST'?JSON.parse(await readRequestBody(req)||'{}'):{};
+        if(url.pathname==='/api/admin/curation/events'&&req.method==='GET')return sendJson(res,200,{ok:true,events:await curationStore.list('curationEvents')});
+        if(url.pathname==='/api/admin/curation/events'&&req.method==='POST')return sendJson(res,200,await volunteerCuration.setEvent(actor,body.eventId,body.open));
+        if(url.pathname==='/api/admin/curation/mail/preview'&&req.method==='POST')return sendJson(res,200,await volunteerCuration.previewMail(body));
+        if(url.pathname==='/api/admin/curation/mail/send'&&req.method==='POST')return sendJson(res,200,await volunteerCuration.sendMail(actor,body));
+        return sendJson(res,404,{ok:false,error:'Unknown curation action'});
+      }
+      if(url.pathname==='/api/reviewer/me') {
+        const actor=await verifyAdministrativeCaller(req);
+        const body=req.method==='POST'?JSON.parse(await readRequestBody(req)||'{}'):{};
+        if(!['GET','POST'].includes(req.method))return sendJson(res,405,{ok:false,error:'Method not allowed'});
+        return sendJson(res,200,await volunteerCuration.profile(actor,req.method==='POST'?body.scale:undefined));
+      }
+      const actor=await verifyVolunteerCaller(req);
+      if(url.pathname==='/api/curate/me'&&['GET','POST'].includes(req.method)){
+        const body=req.method==='POST'?JSON.parse(await readRequestBody(req)||'{}'):{};
+        return sendJson(res,200,await volunteerCuration.profile(actor,req.method==='POST'?body.scale:undefined));
+      }
+      await refreshFootageEventSets();
+      if(url.pathname==='/api/curate/events'&&req.method==='GET')return sendJson(res,200,await volunteerCuration.events(actor));
+      if(/^\/api\/curate\/events\/[^/]+$/.test(url.pathname)&&req.method==='GET')return sendJson(res,200,await volunteerCuration.event(actor,decodeURIComponent(url.pathname.split('/').at(-1))));
+      if(url.pathname==='/api/curate/votes'&&req.method==='POST')return sendJson(res,200,await volunteerCuration.vote(actor,JSON.parse(await readRequestBody(req)||'{}')));
+      return sendJson(res,404,{ok:false,error:'Unknown curation action'});
+    }catch(error){return sendJson(res,Number(error.statusCode||503),{ok:false,error:error.message});}
+  }
+
   if (isAdministrativeMutationRequest(req, url)) {
     try {
       req.weaverAdmin = await verifyAdministrativeCaller(req);
@@ -9684,12 +9742,15 @@ const server = http.createServer(async (req, res) => {
 
   if (url.pathname === "/api/intake/video-review" && req.method === "POST") {
     try {
+      // Authenticate before parsing input or invoking any storage/pipeline work.
+      const principal = await verifyVideoReviewer(req);
       const body = await readRequestBody(req);
       const parsed = JSON.parse(body || "{}");
-      const result = await savePriorityVideoReview(parsed);
+      const result = principal.kind==='curator'?await volunteerCuration.vote(principal,parsed)
+        :await acceptVideoReview(req, parsed, {verify:async()=>principal,save:savePriorityVideoReview});
       return sendJson(res, 200, result);
     } catch (error) {
-      return sendJson(res, 500, { ok: false, error: error.message });
+      return sendJson(res, Number(error.statusCode || 400), { ok: false, error: error.message });
     }
   }
 
@@ -10839,7 +10900,7 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
-  const requestedPath = url.pathname === "/" ? "/index.html" : url.pathname;
+  const requestedPath = url.pathname === "/" ? "/index.html" : ['/curate','/curate/unsubscribe'].includes(url.pathname)?'/curate.html':url.pathname;
   const safePath = path.normalize(requestedPath).replace(/^(\.\.[/\\])+/, "");
   const filePath = path.join(publicDir, safePath);
 

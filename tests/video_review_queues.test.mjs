@@ -72,7 +72,7 @@ test('personal, reviewed, library, search and status views preserve completed an
 });
 test('saving removes a new review from todo, leaves it in history, and uses the item event in an all-event library',()=>{
  const item={prioritySetId:'event',sourceFileId:'one',author:'Poet',poemTitle:'Poem',needsPriorityReview:true};
- const ctx={contributorShellParams:new URLSearchParams(),elements:{gatheringVideoView:{value:'todo'},gatheringEmail:{value:'me@example.com',checkValidity:()=>true},gatheringVideoScore:{value:'like'}},
+ const ctx={staffReviewProfile:{scale:'buttons'},contributorShellParams:new URLSearchParams(),elements:{gatheringVideoView:{value:'todo'},gatheringEmail:{value:'me@example.com',checkValidity:()=>true},gatheringVideoScore:{value:'like'}},
  currentGatheringVideoPlaylist:{allItems:[item],items:[item],reviewerEmail:'me@example.com',index:0},applyGatheringVideoPlaylistItem:()=>{},clearGatheringVideoPlaylistItemFields:()=>{},renderVideoLibraryResults:()=>{},updateGatheringVideoPlaylistUi:()=>{},cleanSheetWhitespace:x=>String(x||'').trim()};
  vm.createContext(ctx);vm.runInContext(['videoReviewView','filterVideoReviewItems','filterGatheringVideoPlaylist','getCurrentGatheringVideoPlaylistItem','buildGatheringVideoReviewPayload'].map(n=>fn(app,n)).join('\n'),ctx);
  assert.equal(ctx.buildGatheringVideoReviewPayload().prioritySetId,'event');item.review={rating:'like'};ctx.filterGatheringVideoPlaylist();assert.equal(ctx.currentGatheringVideoPlaylist.items.length,0);
@@ -81,7 +81,7 @@ test('saving removes a new review from todo, leaves it in history, and uses the 
 });
 test('a saved rating is retained when the follow-up read fails; changing selection cannot overwrite another video',async()=>{
  const original={prioritySetId:'event',sourceFileId:'one'},other={prioritySetId:'other',sourceFileId:'two'};
- const ctx={elements:{gatheringEmail:{value:'me@example.com'}},currentGatheringVideoPlaylist:{allItems:[original]},
+ const ctx={loadStaffReviewProfile:async()=>({email:'me@example.com',scale:'buttons'}),elements:{gatheringEmail:{value:'me@example.com'}},currentGatheringVideoPlaylist:{allItems:[original]},
  getCurrentGatheringVideoPlaylistItem:()=>original,buildGatheringVideoReviewPayload:()=>({prioritySetId:'event',sourceFileId:'one',email:'me@example.com',rating:'like',notes:'Saved'}),
  postReviewApi:async()=>{ctx.currentGatheringVideoPlaylist={allItems:[other]};ctx.getCurrentGatheringVideoPlaylistItem=()=>other;return {record:{rating:'like',notes:'Saved'}};},
  requestReviewApi:async()=>{throw Error('offline');},normalizeVideoPlaylistItem:x=>x};
