@@ -158,3 +158,21 @@ must set and verify these same values on the no-traffic canary and serving
 revision. This is measured headroom plus bounded per-instance request load,
 not proof against every future memory leak. Include concurrent read acceptance
 and inspect actual container errors before calling this symptom resolved.
+
+## Tagged URLs and authentication repairs
+
+A revision with zero traffic can still be reached through its named Cloud Run
+URL. It shares the runtime database and identity. Authentication repairs must
+cover these retained URLs as well as the main URL and operational aliases.
+The December 11 security release preserved all 27 tag names while pointing them
+to the secured revision, then checked unsigned-save refusal on every URL.
+Before a later promotion, compare the complete tag snapshot to detect concurrent
+changes; preserve active URLs and verify the authentication boundary everywhere.
+Do not keep an older tagged revision exposing a write route that main has closed.
+
+On an active service, protected-record comparisons can include concurrent user
+work and background receipt refreshes. Preserve exact before/after evidence and
+reconcile each difference with source identities and dated authenticated request
+or worker evidence. Do not clear flags, roll back valid user work or assert whole
+collections are unchanged to make a release receipt pass. Unexplained changes
+keep verification unresolved.
