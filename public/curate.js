@@ -1,3 +1,4 @@
+import {emailLinkAction} from './curate-auth.js?v=20261211';
 const $=id=>document.getElementById(id),status=message=>{$('status').textContent=message;};
 let auth,sdk,user,profile,items=[],index=0,rating='',saving=false,uncertain=false;
 const query=new URLSearchParams(location.search),requestedEvent=query.get('event')||'';
@@ -64,17 +65,18 @@ async function init(){
   if(!config.ok||!config.enabled){status('Volunteer sign-in is being prepared. Please check back with Button Poetry.');return;}
   const app=await import('https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js');
   sdk=await import('https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js');auth=sdk.getAuth(app.initializeApp(config.firebase));
-  $('signin').hidden=false;$('google').disabled=!config.providers.includes('google.com');$('apple').disabled=!config.providers.includes('apple.com');$('magic').disabled=!config.emailSignInEnabled;
+  let completingEmailLink=sdk.isSignInWithEmailLink(auth,location.href);
+  $('signin').hidden=false;$('google').disabled=!config.providers.includes('google.com');$('magic').disabled=!config.emailSignInEnabled&&!completingEmailLink;
+  $('email-status').textContent=config.emailLinkConfigured&&!config.emailSignInEnabled?'Email-link sign-in is configured. Sending new sign-in emails is paused.':'';
   $('google').onclick=handle(()=>sdk.signInWithPopup(auth,new sdk.GoogleAuthProvider()));
-  $('apple').onclick=handle(()=>sdk.signInWithPopup(auth,new sdk.OAuthProvider('apple.com')));
   $('magic').onclick=handle(async()=>{
-    if(!config.emailSignInEnabled)throw Error('Email sign-in is not enabled yet.');
-    const email=$('email').value.trim();if(!$('email').checkValidity()||!email)throw Error('Enter your curator email.');
-    if(sdk.isSignInWithEmailLink(auth,location.href)){await sdk.signInWithEmailLink(auth,email,location.href);history.replaceState(null,'','/curate'+(requestedEvent?'?event='+encodeURIComponent(requestedEvent):''));}
-    else{await sdk.sendSignInLinkToEmail(auth,email,{url:location.origin+'/curate'+(requestedEvent?'?event='+encodeURIComponent(requestedEvent):''),handleCodeInApp:true});status('Check your email for the sign-in link.');}
+    if(!config.emailLinkConfigured)throw Error('Email-link sign-in is not configured yet.');
+    const result=await emailLinkAction({sdk,auth,email:$('email').value,href:location.href,origin:location.origin,eventId:requestedEvent,sendingEnabled:config.emailSignInEnabled});
+    if(result.kind==='completed'){completingEmailLink=false;history.replaceState(null,'',result.cleanUrl);$('magic').disabled=!config.emailSignInEnabled;}
+    else status('Check your email for the sign-in link.');
   });
-  if(sdk.isSignInWithEmailLink(auth,location.href)){$('magic').textContent='Complete email sign-in';$('magic').disabled=false;status('Enter the email that received this link to finish signing in.');}
-  sdk.onAuthStateChanged(auth,async value=>{user=value;if(!user){$('workspace').hidden=true;$('signin').hidden=false;status('Sign in with your registered curator account.');return;}
+  if(completingEmailLink){$('magic').textContent='Complete email sign-in';status('Enter the email that received this link to finish signing in.');}
+  sdk.onAuthStateChanged(auth,async value=>{user=value;if(!user){$('workspace').hidden=true;$('signin').hidden=false;status(completingEmailLink?'Enter the email that received this link to finish signing in.':'Sign in with your registered curator account.');return;}
     try{await start();}catch(e){$('workspace').hidden=true;status(e.message);}
   });
 }

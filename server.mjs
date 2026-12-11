@@ -9347,7 +9347,8 @@ const server = http.createServer(async (req, res) => {
     try {
       if(url.pathname==='/api/curate/config'&&req.method==='GET'){
         const config=JSON.parse(process.env.WEAVER_CURATION_FIREBASE_CONFIG||'null');
-        return sendJson(res,200,{ok:true,enabled:Boolean(config?.apiKey),firebase:config,providers:String(process.env.WEAVER_CURATION_PROVIDERS||'').split(',').filter(Boolean),emailSignInEnabled:process.env.WEAVER_CURATOR_SIGNIN_EMAIL_ENABLED==='true'});
+        const providers=String(process.env.WEAVER_CURATION_PROVIDERS||'').split(',').filter(value=>['google.com','emailLink'].includes(value));
+        return sendJson(res,200,{ok:true,enabled:Boolean(config?.apiKey),firebase:config,providers,emailLinkConfigured:providers.includes('emailLink'),emailSignInEnabled:process.env.WEAVER_CURATOR_SIGNIN_EMAIL_ENABLED==='true'});
       }
       if(url.pathname==='/api/curate/unsubscribe'&&req.method==='POST') {
         const body=JSON.parse(await readRequestBody(req)||'{}');
