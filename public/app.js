@@ -3701,7 +3701,9 @@ function numericStaffRating(){
 function showStaffReviewScale(){
   const numbers=staffReviewProfile?.scale==='numbers';
   document.getElementById('gathering-video-number').hidden=!numbers;
+  document.getElementById('gathering-video-number').required=numbers;
   elements.gatheringVideoScore.hidden=numbers;
+  elements.gatheringVideoScore.required=!numbers;
   document.getElementById('gathering-video-scale').textContent=numbers?'Switch to buttons':'Switch to numbers';
 }
 async function loadStaffReviewProfile(){

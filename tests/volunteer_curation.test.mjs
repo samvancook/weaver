@@ -7,7 +7,7 @@ import {planCuratorRoster,planLegacyScores} from '../curation_import.mjs';
 import {sendAssignmentMail} from '../review_assignment_mail.mjs';
 import {reviewInput} from '../video_review_input.mjs';
 
-function fixture(){
+function fixture({mailEnabled=false,mailResult={status:'sent',messageId:'fixture'},captureMail=()=>{}}={}){
   const docs=new Map();let version=0,writes=0,sends=0,excerptWrites=0,saves=0,failSave=false;
   const email='curator@example.org',principal={email,kind:'curator'},item={sourceFileId:'file',prioritySetId:'event',author:'Poet',poemTitle:'Poem',videoUrl:'https://drive.google.com/file/d/file/view'};
   const store={read:async(c,id)=>structuredClone(docs.get(c+'/'+id)||null),write:async(c,id,value,expected)=>{
@@ -19,7 +19,7 @@ function fixture(){
   const library={items:[item,{...item,sourceFileId:'restricted',publicationRestricted:true}]};
   const svc=createVolunteerCuration({store,getEvent:id=>id==='event'?{label:'Event'}:null,loadLibrary:async()=>library,baseUrl:'https://weaver.test',
     saveReview:async p=>{saves++;if(failSave)throw Error('lost response');return {ok:true,record:{...p,updatedAt:new Date().toISOString()}};},
-    saveExcerpt:async p=>{excerptWrites++;return {ok:true,recordId:p.recordId};},emailEnabled:()=>false,mail:async()=>{sends++;return {status:'sent'};}});
+    saveExcerpt:async p=>{excerptWrites++;return {ok:true,recordId:p.recordId};},emailEnabled:()=>mailEnabled,mail:async args=>{sends++;captureMail(args);return mailResult;}});
   return {svc,store,docs,principal,item,library,counts:()=>({writes,sends,excerptWrites,saves}),fail:()=>{failSave=true;},vote:{requestId:'11111111-1111-4111-8111-111111111111',prioritySetId:'event',sourceFileId:'file',rating:'like',notes:'Fine'}};
 }
 test('active roster and open event are checked; private/restricted videos are omitted',async()=>{
@@ -85,4 +85,26 @@ test('curation store rejects outside collections and binds writes to observed up
   let body;const s=createCurationStore({getToken:async()=>'fixture',fetchImpl:async(_url,o)=>{body=JSON.parse(o.body);return {ok:true,json:async()=>({})};}});
   await s.write('curators','person',{status:'active'},'observed-version');assert.deepEqual(body.writes[0].currentDocument,{updateTime:'observed-version'});
   await assert.rejects(s.read('excerpts','person'),/Invalid/);
+});
+
+test('mail batches send once, retain uncertain receipts and pause only the intended curator',async()=>{
+  let message;
+  const f=fixture({mailEnabled:true,mailResult:{status:'uncertain'},captureMail:m=>{message=m;}});
+  const preview=await f.svc.previewMail({eventId:'event'}),body={eventId:'event',digest:preview.digest};
+  const first=await f.svc.sendMail(f.principal,body);
+  assert.equal(first.batch.outcomes[0].status,'uncertain');
+  assert.equal((await f.svc.sendMail(f.principal,body)).alreadyStarted,true);assert.equal(f.counts().sends,1);
+  const token=message.message.text.match(/token=([a-f0-9]{64})/)[1];
+  await f.svc.unsubscribe(token);
+  assert.equal((await f.store.read('curators',curatorKey(f.principal.email))).value.status,'paused');
+  assert.equal((await f.svc.previewMail({eventId:'event'})).count,0);
+  await assert.rejects(f.svc.unsubscribe('forged'),/Invalid pause link/);
+});
+
+test('a changed recipient set invalidates the mail preview before any provider call',async()=>{
+  const f=fixture({mailEnabled:true}),preview=await f.svc.previewMail({eventId:'event'});
+  const row=await f.store.read('curators',curatorKey(f.principal.email));
+  await f.store.write('curators',curatorKey(f.principal.email),{...row.value,status:'paused'},row.version);
+  await assert.rejects(f.svc.sendMail(f.principal,{eventId:'event',digest:preview.digest}),/preview again/);
+  assert.equal(f.counts().sends,0);
 });
