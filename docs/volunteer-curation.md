@@ -1,0 +1,135 @@
+# Volunteer curation
+
+Implementation of the December 11 curation handoff (PR #136). Weaver only:
+no changes to PP, Calendar, PIG, Catalog or Footage Helper implementations.
+
+## Boundaries
+
+The existing release rule remains 8.5, five independent reviewers and one
+collected excerpt. Existing media, clearance, receipt and delivery gates still
+apply. Numeric ratings change the representation of a vote, not this policy.
+There is one latest vote per normalized verified email and recording identity.
+Updating a vote does not add a reviewer. Imported scores never enter a public
+save endpoint.
+
+Staff keep the existing Google administrator token. Video saves now authenticate
+before parsing or storage, bind the reviewer to that identity, and select allowed
+fields explicitly. Staff load their verified email and shared scale preference
+from `/api/reviewer/me`. Their saved work is not automatically replayed after
+an expired session or uncertain response.
+
+## Volunteer workspace
+
+`/curate?event=PRIORITY_SET_ID` is a separate page with separate assets and
+`/api/curate/*` endpoints. Its Firebase ID token is explicitly marked as a
+curator session, verified for the `button-weaver` project, and checked against
+the active roster on every request. This does not authorize administrator APIs.
+The existing public staff landing page remains as before; it does not derive
+administrator privileges from a volunteer session.
+
+Only explicitly open curation events are offered. Restricted videos are omitted
+and cannot be submitted directly. Curators see their own votes and progress,
+not other curators' email addresses, notes or administrator state. Buttons are
+the default. Numeric ratings accept 1–10 in steps of 0.1 and retain their exact
+score; their derived button label is for display. Staff and volunteers share
+`reviewerPreferences` by verified email. Switching scale does not rewrite votes.
+
+The existing Assign reviews panel lets staff open/close the selected event and
+preview volunteer email. Opening an event sends nothing. The curation roster,
+preferences, event state, rate limits, vote attempts and mail receipts live in
+Weaver's existing `weaverledger` Firestore database and its whole-database backup.
+No operational state depends on a workstation or local SQLite file.
+
+Vote saves have a durable request ID before a vote or optional excerpt is
+written. An identical completed request returns its receipt. A changed or
+uncertain request stays held; it is never blindly replayed. Rate limiting is
+per verified identity using conditional Firestore writes (30 saves per minute).
+The optional excerpt uses the current source title/author and original Drive
+identity. A browser cannot claim an arbitrary excerpt ID or release state.
+
+## Authentication configuration and current prerequisite
+
+On December 11, an authenticated read of the existing `button-weaver` project
+returned `CONFIGURATION_NOT_FOUND`. The documented `initializeAuth` request
+returned `BILLING_NOT_ENABLED`. No billing account was attached or changed.
+No provider, account or auth email was created. Google/Apple/email-link sign-in
+is not live-accepted until this project prerequisite is resolved and the
+providers are configured and tested with an approved account.
+
+Once configured, bind `WEAVER_CURATION_FIREBASE_CONFIG` to the public Firebase
+web configuration for this project and set `WEAVER_CURATION_PROVIDERS` to the
+verified enabled provider IDs (`google.com`, `apple.com`). Keep it absent until
+then: the page clearly says sign-in is being prepared, without loading auth.
+Google and Apple require the project's actual provider configuration, allowed
+domains and OAuth settings. Apple also requires the owner's Apple Developer
+Service ID, Team ID, key ID and private key configured at Firebase; never put
+that key in Weaver source, browser assets or receipts.
+
+`WEAVER_CURATOR_SIGNIN_EMAIL_ENABLED` defaults to false. It controls the Firebase
+email-link initiation UI and is separate from curator notifications. Do not
+enable or test a real email flow until authorized. Completing an existing link
+requires the recipient email and does not obtain an administrator token.
+
+## Mail: disabled until approved
+
+`WEAVER_CURATOR_EMAIL_ENABLED` defaults to false. Preview sends nothing; the send
+endpoint refuses real mail while disabled. Reuse the established
+`MANDRILL_AUTHOR_INVITE_API_KEY` Secret Manager binding. No other credentials,
+key permissions or staff-recipient domain settings change. Volunteer recipients
+come only from the active roster. Mandrill messages use one recipient, the
+existing Sam sender and Reply-To, plain text, no tracking and tag
+`weaver-volunteer-curation`.
+
+The preview binds recipient membership and exact copy to its digest. A batch
+is claimed once before any provider call; each recipient is rechecked and marked
+as sending durably before a call. Repeated clicks return the existing batch;
+uncertain/sending states require inspection and are not retried automatically.
+Mandrill acceptance/queuing is not proof of inbox delivery. A pause link opens
+a confirmation page and changes only that curator's status on POST, so mail
+scanners do not pause people on GET. Removed/paused recipients are skipped.
+
+## Migration: dry run only
+
+`scripts/curation-import-dry-run.mjs` has no credential, network, database-write,
+pipeline or email path:
+
+```sh
+node scripts/curation-import-dry-run.mjs roster PRIVATE_INPUT.json PRIVATE_RECEIPT.json
+node scripts/curation-import-dry-run.mjs scores PRIVATE_INPUT.json PRIVATE_RECEIPT.json
+```
+
+Inputs must include `sourceReceipts` with exact source IDs, checkedAt and SHA256
+of the authoritative exports. Keep all exports and per-person receipts outside
+Git. A code fixture is not the real audience or the 25-sheet acceptance dry run.
+That source normalization and current-source count reconciliation remain pending.
+This release intentionally has no live import command; Sam has not approved an
+import. A later explicitly authorized apply must use the established server-side
+`upsert_curation_review` bridge, compare current state, preserve current votes,
+return readbacks and never enqueue historical videos.
+
+Roster input: `members` (email/status/name), `profiles` (email/name/favoritePoet/
+firstBook/mostRecentBook/howFound), `removed` (emails), `existing` (current roster).
+Use the Volunteer Curators audience export, signup sheet and removed-team tab
+named in the handoff. Existing pauses/removals and unsubscribe state win.
+
+Score input: `votes` (driveFileId, numeric score, reviewerEmail/reviewerName,
+spreadsheetId, tab, row, reviewedAt, notes), `files` (exact driveFileId,
+prioritySetId and sourceFileId from Weaver), and `existing` reviews. No matching
+by title. Unknown/ambiguous files, invalid scores/timestamps and conflicting
+same-time votes stay held. Anonymous identities are source-scoped. The latest
+vote wins; existing current votes are protected. Repeated existing imports are
+reported unchanged. Historical pass counts omit the excerpt requirement and
+are not release approval or a reason to send content.
+
+## Acceptance and release
+
+Use `docs/release-safety.md` and the existing shared release claim. Full checks:
+`node --test tests/*.test.mjs` and Python 3.12
+`python3 -m unittest discover tests`. Test providers against the actual configured
+project separately; synthetic signatures and offline fixtures do not prove that
+Google/Apple/email-link login is live. No real sends or imports during acceptance.
+
+Before enabling volunteer traffic, verify the actual provider sign-in, active
+roster admission, off-roster refusal, all admin-route refusals, a single saved
+review/readback and preference persistence across sessions. Use only an approved
+acceptance account. Preserve before/after and no-send/no-import receipts.

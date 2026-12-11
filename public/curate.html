@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Button Poetry · Curate</title>
+<style>
+body{font:18px/1.5 system-ui,sans-serif;background:#faf6ee;color:#242420;margin:0}main{max-width:780px;margin:32px auto;padding:24px}button,input,textarea,select{font:inherit;padding:12px;border:1px solid #aaa;border-radius:8px}button{cursor:pointer;background:#2e5b60;color:white}button:disabled{opacity:.5;cursor:default}label{display:block;margin:16px 0}input,textarea,select{box-sizing:border-box;max-width:100%}textarea{width:100%}nav,fieldset{display:flex;flex-wrap:wrap;gap:12px}fieldset{border:0;padding:0}fieldset button[aria-pressed=true]{outline:4px solid #d47b3f}iframe{width:100%;height:440px;border:0}a{color:#245760}[hidden]{display:none!important}.card{background:white;border-radius:16px;padding:24px;margin:20px 0}#status{white-space:pre-wrap}h1{font-size:30px}
+</style></head><body><main>
+<h1>Button Poetry · Volunteer curation</h1><p id="status" role="status">Loading sign-in…</p>
+<section id="signin" class="card" hidden><p>Sign in with the email on your curator registration.</p><nav><button id="google">Continue with Google</button><button id="apple">Continue with Apple</button></nav><label>Email <input id="email" type="email" autocomplete="email"></label><button id="magic">Email a sign-in link</button></section>
+<section id="workspace" hidden><p id="identity"></p><button id="signout">Sign out</button><label>Event <select id="event"><option value="">Choose an event</option></select></label><p id="progress"></p>
+<article id="video" class="card" hidden><h2 id="title"></h2><iframe id="player" title="Video preview" allow="fullscreen" allowfullscreen referrerpolicy="no-referrer"></iframe><p><a id="open-video" target="_blank" rel="noopener noreferrer">Open video in Drive</a></p>
+<p>How did this poem land?</p><fieldset id="buttons"><button type="button" data-rating="dislike" aria-pressed="false">Dislike</button><button type="button" data-rating="meh" aria-pressed="false">Meh</button><button type="button" data-rating="like" aria-pressed="false">Like</button><button type="button" data-rating="moved_me" aria-pressed="false">Moved me</button></fieldset>
+<label id="number-label" hidden>Score, 1–10 <input id="number" type="number" min="1" max="10" step="0.1"></label><p><button id="scale">Switch to numbers</button></p>
+<label>Notes (optional)<textarea id="notes" rows="3" maxlength="10000"></textarea></label><label>Strong lines (optional)<textarea id="excerpt" rows="3" maxlength="10000" placeholder="Copy a short excerpt, if you wish."></textarea></label>
+<nav><button id="previous">Previous</button><button id="save">Save rating</button><button id="next">Next</button></nav><p id="save-status" role="status"></p></article></section>
+<section id="pause" class="card" hidden><p>Pause volunteer curator emails?</p><button id="pause-confirm">Pause emails</button></section>
+</main><script type="module" src="/curate.js?v=20261211"></script></body></html>

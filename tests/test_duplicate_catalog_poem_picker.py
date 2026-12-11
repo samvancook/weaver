@@ -33,8 +33,10 @@ class DuplicateCatalogPoemPickerTest(unittest.TestCase):
                 "primary_source_format": "docx",
             }
             with patch.object(intake_catalog_lookup, "DB_PATH", database), \
+                 patch.object(intake_catalog_lookup, "fetch_readable_book", side_effect=OSError("offline fixture")), \
                  patch.object(intake_catalog_lookup, "fetch_book_status", return_value=book), \
                  patch.object(catalog_poem_text, "DB_PATH", database), \
+                 patch.object(catalog_poem_text, "fetch_readable_book", side_effect=OSError("offline fixture")), \
                  patch.object(catalog_poem_text, "fetch_book_status", return_value=book):
                 options = intake_catalog_lookup.get_poems("Example Book")["poemOptions"]
                 self.assertEqual([option["label"] for option in options], ["Shared Title (I)", "Shared Title (II)"])
