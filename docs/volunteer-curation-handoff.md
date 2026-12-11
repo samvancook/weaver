@@ -168,6 +168,31 @@ five or more reviewers. Add an admin-visible count of votes by
 `ratingSource` so the threshold can be checked against real usage. Do not
 change the threshold.
 
+### 4b. Same button / number toggle for staff
+
+- Offer the same "Switch to numbers" / "Switch to buttons" control in the staff
+  video review in `public/app.js` (the rating select `gathering-video-score` in
+  `public/index.html` and the video review save path). Buttons stay the
+  default.
+- Store the preference against the signed-in staff email in the same
+  preference record the volunteer toggle uses (keep one scale-preference field
+  for any reviewer email, so a person who is both staff and curator sees one
+  setting).
+- Staff numeric votes use the same storage and scoring as item 4
+  (`numericScore`, `ratingSource: 'numeric'`, nearest-button `rating`). No
+  separate staff scoring path.
+
+Acceptance:
+- A staff reviewer can switch, save a numeric vote, reload and still see
+  numbers; the vote shows its nearest button in staff lists and the scoreboard.
+- Staff and volunteer numeric votes on one video average identically.
+
+Effect on the 8.5 bar: historically staff were about 5% of curation votes,
+so their scale choice barely moves pass counts once volunteers are the main
+voters. In Weaver today almost all live reviews are staff button votes, so
+staff switching matters mainly for events with few volunteer votes. The
+`ratingSource` count from item 4 covers staff too.
+
 ### 5. Curator email through the existing Mandrill sender
 
 - Reuse `sendAssignmentMail`'s Mandrill call and secret. Add a volunteer
@@ -250,7 +275,7 @@ Acceptance:
 
 ## Order
 
-1 → 2 → 3 + 4 → 6 → 5 → 7. Item 1 can ship on its own. Volunteers shouldn't get
+1 → 2 → 3 + 4 (+ 4b) → 6 → 5 → 7. Item 1 can ship on its own. Volunteers shouldn't get
 email (5) until the module (3) is live and Sam has approved a first send.
 
 ## Release
