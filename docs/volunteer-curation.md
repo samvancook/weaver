@@ -49,12 +49,21 @@ identity. A browser cannot claim an arbitrary excerpt ID or release state.
 
 ## Authentication configuration and current prerequisite
 
-On December 11, an authenticated read of the existing `button-weaver` project
-returned `CONFIGURATION_NOT_FOUND`. The documented `initializeAuth` request
-returned `BILLING_NOT_ENABLED`. No billing account was attached or changed.
-No provider, account or auth email was created. Google/Apple/email-link sign-in
-is not live-accepted until this project prerequisite is resolved and the
-providers are configured and tested with an approved account.
+On December 11, the Cloud Identity Platform initializeAuth API returned
+`BILLING_NOT_ENABLED`. The standard Firebase Console Get started path then
+successfully initialized basic Authentication in the existing `button-weaver`
+project on its no-cost Spark plan. Readback identifies subtype `FIREBASE_AUTH`.
+No billing account was attached or changed. The earlier API error is not a
+reason to require paid billing for this basic-auth setup.
+
+Providers remain disabled. Google provider activation is prepared but not saved;
+Apple and email-link setup and approved-account acceptance remain outstanding.
+No provider, account or auth email was created. Do not call the volunteer rollout
+complete until a configured-project login, active-roster admission, off-roster
+refusal and admin-route refusal have been verified. The existing source workbooks
+are readable through the Sheets connector. Current SheetIndex contains 26 unique
+workbooks; recompute the migration acceptance counts from all indexed sources
+rather than reusing the handoff's historical 25-workbook replay totals.
 
 Once configured, bind `WEAVER_CURATION_FIREBASE_CONFIG` to the public Firebase
 web configuration for this project and set `WEAVER_CURATION_PROVIDERS` to the
@@ -133,3 +142,21 @@ Before enabling volunteer traffic, verify the actual provider sign-in, active
 roster admission, off-roster refusal, all admin-route refusals, a single saved
 review/readback and preference persistence across sessions. Use only an approved
 acceptance account. Preserve before/after and no-send/no-import receipts.
+
+## December 11 application release
+
+PRs #136 (brief) and #137 (implementation) are merged. Application release
+11751dd92e71ba0f0c6ada50724e3407fe46d977 serves as
+`weaver-curation-f10b1986c3`. Its guarded canary, authenticated dry run and final
+release checks passed, and the shared release claim is closed. All 27 existing
+named aliases retain their URLs and serve the secured application; each returned
+HTTP 401 for an unsigned review save. Real curator mail and sign-in email
+initiation remain off; no roster or score import was run. Provider activation,
+real-account acceptance and authoritative migration dry runs remain held.
+
+All 406 Node tests and 147 Python 3.12 tests passed. Current votes, excerpt
+records and existing assignments were preserved. Independent staff QC activity
+and background receipt refreshes during the release were reconciled separately
+in private dated evidence, without treating them as release mutations or
+claiming the entire active database stayed byte-identical. The full handback and
+release evidence are indexed in the private shared-drive START HERE.
