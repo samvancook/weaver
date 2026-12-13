@@ -219,7 +219,9 @@ const PIG_COMPLETION_COLUMNS = {
   sourceTool: 16,
   poetryPleaseStatus: 17,
   poetryPleaseUpdatedAt: 18,
-  poetryPleaseNote: 19
+  poetryPleaseNote: 19,
+  excerptEntryId: 20,
+  poemKey: 21
 };
 const QUEUE_CACHE_TTL_MS = 5000;
 const queueSnapshotCache = new Map();
@@ -407,7 +409,9 @@ const PIG_COMPLETION_HEADERS = [[
   "source_tool",
   "poetry_please_handoff_status",
   "poetry_please_handoff_updated_at",
-  "poetry_please_handoff_note"
+  "poetry_please_handoff_note",
+  "excerpt_entry_id",
+  "poem_key"
 ]];
 const GRAPHICS_QC_REJECT_REASON_LABELS = new Map([
   ["mismatched_graphic", "Mismatched graphic"],
@@ -1860,13 +1864,13 @@ async function ensurePigCompletedGraphicsSheetServer() {
     targetSheet?.properties?.sheetProperties?.gridProperties?.columnCount ||
     0
   );
-  if (currentColumnCount < 19) {
+  if (currentColumnCount < PIG_COMPLETION_HEADERS[0].length) {
     await sheetBatchUpdateServer([
       {
         appendDimension: {
           sheetId,
           dimension: "COLUMNS",
-          length: 19 - currentColumnCount
+          length: PIG_COMPLETION_HEADERS[0].length - currentColumnCount
         }
       }
     ]);
@@ -1874,7 +1878,7 @@ async function ensurePigCompletedGraphicsSheetServer() {
 
   await batchUpdateSheetValuesServer([
     {
-      range: `'${pigCompletedGraphicsSheetName.replace(/'/g, "''")}'!A1:S1`,
+      range: `'${pigCompletedGraphicsSheetName.replace(/'/g, "''")}'!A1:U1`,
       values: PIG_COMPLETION_HEADERS
     }
   ]);
@@ -1985,8 +1989,22 @@ function buildPigCompletionRowValues(completion, existingRow = []) {
     sourceTool,
     existingRow[PIG_COMPLETION_COLUMNS.poetryPleaseStatus - 1] || "",
     existingRow[PIG_COMPLETION_COLUMNS.poetryPleaseUpdatedAt - 1] || "",
-    existingRow[PIG_COMPLETION_COLUMNS.poetryPleaseNote - 1] || ""
+    existingRow[PIG_COMPLETION_COLUMNS.poetryPleaseNote - 1] || "",
+    pigCompletionExcerptEntryId(completion) || existingRow[PIG_COMPLETION_COLUMNS.excerptEntryId - 1] || "",
+    pigCompletionPoemKey(completion) || existingRow[PIG_COMPLETION_COLUMNS.poemKey - 1] || ""
   ];
+}
+
+// Catalog keys carried from the Weaver request through P.I.G. (P.I.G. PR #9).
+// Only well-formed values are written so a bad payload never overwrites a backfilled key.
+function pigCompletionExcerptEntryId(completion) {
+  const value = cleanSheetWhitespace(completion.excerptEntryId || completion.excerpt_entry_id);
+  return /^\d+$/.test(value) ? value : "";
+}
+
+function pigCompletionPoemKey(completion) {
+  const value = cleanSheetWhitespace(completion.poemKey || completion.poem_key).toUpperCase();
+  return /^BPP-\d{5}$/.test(value) ? value : "";
 }
 
 function buildPigQcRecordFromSheetRow(row, index, canonicalBookAuthorMap = null) {
@@ -2085,7 +2103,7 @@ function overlayRuntimeGraphicsState(record, runtimeState = null) {
 
 async function readPigCompletedGraphicsRows() {
   await ensurePigCompletedGraphicsSheetServer();
-  const range = `'${pigCompletedGraphicsSheetName.replace(/'/g, "''")}'!A2:S`;
+  const range = `'${pigCompletedGraphicsSheetName.replace(/'/g, "''")}'!A2:U`;
   return fetchSheetValuesServer(range);
 }
 
@@ -7932,7 +7950,7 @@ async function upsertPigCompletedGraphics(completions) {
     const rowValues = buildPigCompletionRowValues({ ...completion, completionId }, existing?.row || []);
     if (existing) {
       updates.push({
-        range: `'${pigCompletedGraphicsSheetName.replace(/'/g, "''")}'!A${existing.rowNumber}:S${existing.rowNumber}`,
+        range: `'${pigCompletedGraphicsSheetName.replace(/'/g, "''")}'!A${existing.rowNumber}:U${existing.rowNumber}`,
         values: [rowValues]
       });
       return;
@@ -7956,7 +7974,7 @@ async function upsertPigCompletedGraphics(completions) {
       await batchUpdateSheetValuesServer(updates);
     }
     if (appendRows.length) {
-      await appendSheetValuesServer(`'${pigCompletedGraphicsSheetName.replace(/'/g, "''")}'!A:S`, appendRows);
+      await appendSheetValuesServer(`'${pigCompletedGraphicsSheetName.replace(/'/g, "''")}'!A:U`, appendRows);
     }
   } catch (error) {
     sheetSync.ok = false;
