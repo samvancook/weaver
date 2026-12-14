@@ -1,0 +1,65 @@
+name: Catalog poem keys (Weaver)
+
+# Writes Sam-approved catalog poem keys onto Weaver excerptRecords from GitHub,
+# so no one has to run it from a laptop. Dry run first, then apply.
+# Auth: keyless Workload Identity Federation as weaver-deployer. Needs a one-time
+# grant (see docs/catalog-keys-from-github.md) before the first run.
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: What to run
+        type: choice
+        default: bookless-keys-dry-run
+        options:
+          - bookless-keys-dry-run
+          - bookless-keys-apply
+          - release-status
+      limit:
+        description: Optional cap on writes (apply only)
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: weaver-catalog-keys
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - id: auth
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/542698007456/locations/global/workloadIdentityPools/github-actions/providers/weaver
+          service_account: weaver-deployer@button-weaver-internal.iam.gserviceaccount.com
+          token_format: access_token
+      - name: Bookless keys
+        if: startsWith(inputs.action, 'bookless-keys')
+        env:
+          GOOGLE_OAUTH_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: |
+          args=""
+          if [ "${{ inputs.action }}" = "bookless-keys-apply" ]; then args="--apply"; fi
+          if [ -n "${{ inputs.limit }}" ]; then args="$args --limit ${{ inputs.limit }}"; fi
+          python3 apply_catalog_bookless_keys.py $args | tee result.json
+          python3 -c "import json;r=json.load(open('result.json'));print('## Result');print(json.dumps(r['counts']))" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/setup-node@v4
+        if: inputs.action == 'release-status'
+        with:
+          node-version: "20"
+      - name: Release lock status (read-only)
+        if: inputs.action == 'release-status'
+        run: |
+          npm ci --omit=dev
+          node scripts/release-lock.mjs status | tee -a "$GITHUB_STEP_SUMMARY"
