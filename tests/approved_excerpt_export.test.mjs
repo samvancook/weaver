@@ -1,3 +1,4 @@
+import {runInNewContext} from 'node:vm';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -26,4 +27,13 @@ test('hosted route reads runtime records and image context excludes the baked ex
  const server=readFileSync(new URL('../server.mjs',import.meta.url),'utf8');const part=server.slice(server.indexOf('async function getApprovedExcerptsExportFromSheets('),server.indexOf('async function getCorrectionBooksFromSheets('));
  assert.match(part,/excerptStorageMode !== "sheet"/);assert.match(part,/get_excerpt_records/);assert.match(part,/buildApprovedRuntimeFeed/);
  for(const file of ['.dockerignore','.gcloudignore'])assert.doesNotMatch(readFileSync(new URL('../'+file,import.meta.url),'utf8'),/^!data\/excerpt_library_runtime\.db$/m);
+});
+
+test('library links use only explicit Catalog IDs; a legacy source row never opens an unrelated entry',()=>{
+ const ui=readFileSync(new URL('../public/app.js',import.meta.url),'utf8');
+ const start=ui.indexOf('function buildLibraryExcerptLink('),end=ui.indexOf('function slugify(',start);
+ const {buildLibraryExcerptLink}=runInNewContext(ui.slice(start,end)+';({buildLibraryExcerptLink})',{URL,window:{location:{origin:'https://weaver.example'}},escapeHtml:v=>v});
+ assert.match(buildLibraryExcerptLink({catalogEntryId:2,sourceRow:999}),/entryId=2/);
+ assert.doesNotMatch(buildLibraryExcerptLink({catalogEntryId:2,sourceRow:999}),/sourceRow/);
+ assert.equal(buildLibraryExcerptLink({sourceRow:2}),'');
 });

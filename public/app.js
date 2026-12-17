@@ -7195,7 +7195,8 @@ function buildLibraryMatchMarkup(match) {
     match.author
   ].filter(Boolean).join(" / ");
   const excerptLink = buildLibraryExcerptLink(match);
-  const locationLabel = `${escapeHtml(meta || "Existing source row")}${match.sourceRow ? `, row ${escapeHtml(String(match.sourceRow))}` : ""}.`;
+  const locationId = match.catalogEntryId ? `, Catalog ID ${escapeHtml(String(match.catalogEntryId))}` : (match.sourceRow ? `, row ${escapeHtml(String(match.sourceRow))}` : "");
+  const locationLabel = `${escapeHtml(meta || "Existing excerpt")}${locationId}.`;
   const matchMarkup = `<p class="validation validation--library-match"><strong>Library match:</strong> ${escapeHtml(label)} ${locationLabel} ${excerptLink}</p>`;
   const statusMarkup = statusLabel
     ? `<p class="validation validation--library-status"><strong>Production status:</strong> ${escapeHtml(statusLabel)}</p>`
@@ -7417,7 +7418,9 @@ function collectUpdatesFromContainer(container) {
       reviewDecision === "reject" &&
       libraryMatch?.matchType === "exact" &&
       libraryMatch?.lineBreaksMatch === false &&
-      libraryMatch?.sourceRow
+      libraryMatch?.catalogEntryId
+        ? `catalog-variant:${libraryMatch.catalogEntryId}`
+        : libraryMatch?.sourceRow
         ? `library-variant:${libraryMatch.sourceRow}`
         : "";
 

@@ -28,6 +28,7 @@ class ReaderTest(unittest.TestCase):
                 c.row_factory=sqlite3.Row
                 match=find_library_excerpt_match(c,'Strong words carried through the storm')
                 self.assertEqual(match['catalogEntryId'],2)
+                self.assertIsNone(match['sourceRow'])
                 self.assertEqual(match['poemKey'],'BPP-00002')
                 self.assertEqual(match['catalogExcerptHash'],'a'*64)
                 self.assertEqual(match['sourceVersion'],receipt['rowsetSha256'])
