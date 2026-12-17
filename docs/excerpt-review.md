@@ -62,3 +62,16 @@ reads, including for a hidden source ID, and expose `sourceContentId` on a video
 excerpt survivor. Until that receiver contract is available, Weaver holds the
 item without re-importing it. Anonymous access and PP maintenance writes remain
 PP-owned.
+
+
+### Legacy video receipt reconciliation (December 17)
+
+Receipt-only reconciliation compares the complete current approved handoff twice.
+Absent source timestamps stay empty for this comparison; a generated current time
+is not evidence that the approval changed. Actual source timestamps and every
+other handoff field still participate in the comparison. Delivery fingerprints,
+PP ledger identity, current PP content and conditional ledger writes still apply.
+A verified receipt promotes an acknowledged or uncertain attempt to received,
+clears its active inspection warning, and retains the previous delivery state,
+error and reconciliation in the audit. It never sends again. A prior staging audit
+is not a verified receipt. Repeating a completed reconciliation is a no-op.

@@ -6407,7 +6407,10 @@ async function inspectExcerptHandoffReceipt(recordId, checkedBy = "", apply = fa
   const loadApprovedSource = async () => {
     const approved = await getApprovedExcerptsExportFromSheets();
     if (!approved?.ok) throw new Error("Current authoritative approvals unavailable");
-    return (approved.records || []).map(buildExcerptHandoffFromApprovedExportRecord).find(row => row?.recordId === recordId);
+    // Missing legacy timestamps are unknown, not the current clock time.
+    // Keep the complete source comparison, including real approval timestamps.
+    return (approved.records || []).map(row => buildExcerptHandoffFromApprovedExportRecord(row,
+      {missingTimestamp: ""})).find(row => row?.recordId === recordId);
   };
   const [record, runtime] = await Promise.all([
     loadApprovedSource(),
@@ -8307,7 +8310,7 @@ function buildAcceptedExcerptHandoff(update) {
   };
 }
 
-function buildExcerptHandoffFromApprovedExportRecord(record) {
+function buildExcerptHandoffFromApprovedExportRecord(record, options = {}) {
   const sourceRecordId = cleanSheetWhitespace(record?.sourceRecordId);
   const excerptText = normalizeExcerptTransferText(record?.excerptText);
   if (!sourceRecordId || !cleanSheetWhitespace(excerptText)) {
@@ -8317,7 +8320,7 @@ function buildExcerptHandoffFromApprovedExportRecord(record) {
   const approvedAt =
     cleanSheetWhitespace(record?.sourceApprovedAt) ||
     cleanSheetWhitespace(record?.sourceUpdatedAt) ||
-    new Date().toISOString();
+    (typeof options?.missingTimestamp === "string" ? options.missingTimestamp : new Date().toISOString());
   const updatedAt =
     cleanSheetWhitespace(record?.sourceUpdatedAt) ||
     approvedAt;

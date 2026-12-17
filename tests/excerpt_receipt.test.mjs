@@ -117,3 +117,19 @@ test('ordinary reconciliation uses an exact seeded ledger handle, rereads conten
   assert.ok(urls[0].includes('sourceRecordId=source&importLedgerId=legacy-ledger'));assert.ok(urls.every(u=>!u.includes('limit=250')));
  }
 });
+
+// Use the real source adapter: missing legacy dates must not become a clock race.
+test('receipt source adapter is stable for missing timestamps and retains real approval changes',()=>{
+ const builder=runInNewContext(`(${server.match(/function buildExcerptHandoffFromApprovedExportRecord\([^]*?\n}\n/)[0]})`,{
+  cleanSheetWhitespace:x=>String(x||'').trim(),normalizeExcerptTransferText:x=>String(x||''),
+  normalizeExcerptHandoffStatus:x=>x,normalizeExcerptContentType:x=>x||'EXC',
+  resolveExcerptPoemKey:()=>({}),normalizeCurationRating:x=>x||'',normalizeOptionalCurationScore:x=>x??null,
+  extractGoogleDriveFileId:()=>''});
+ const raw={sourceRecordId:'source',excerptText:'Words',sourceVideoFileId:'file'};
+ const one=builder(raw,{missingTimestamp:''}),two=builder(raw,{missingTimestamp:''});
+ assert.deepEqual(one,two);assert.equal(one.approvedAt,'');assert.equal(one.updatedAt,'');
+ const dated=builder({...raw,sourceApprovedAt:'2026-12-14',sourceUpdatedAt:'2026-12-15'},{missingTimestamp:''});
+ assert.equal(dated.approvedAt,'2026-12-14');assert.equal(dated.updatedAt,'2026-12-15');
+ assert.notDeepEqual(one,dated);
+ assert.match(server,/map\(row => buildExcerptHandoffFromApprovedExportRecord\(row,\s*\{missingTimestamp: ""\}\)\)/);
+});
