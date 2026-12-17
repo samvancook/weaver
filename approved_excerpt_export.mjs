@@ -1,16 +1,24 @@
 import {createHash} from 'node:crypto';
 const text = v => String(v ?? '').trim();
 const yes = v => v === true || v === 1 || /^(?:y|yes|true|1)$/i.test(text(v));
+function isIsoStamp(value) {
+  const match=text(value).match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/);
+  if(!match||!Number.isFinite(Date.parse(value)))return false;
+  const [year,month,day,hour,minute,second]=match.slice(1).map(Number),date=new Date(0);
+  date.setUTCFullYear(year,month-1,day);date.setUTCHours(hour,minute,second,0);
+  return date.getUTCFullYear()===year&&date.getUTCMonth()===month-1&&date.getUTCDate()===day
+    &&date.getUTCHours()===hour&&date.getUTCMinutes()===minute&&date.getUTCSeconds()===second;
+}
 export function exportSince(value='') {
   if (!text(value)) return null;
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(text(value)) || !Number.isFinite(Date.parse(value))) {
+  if (!isIsoStamp(value)) {
     const e=new Error('since must be an ISO 8601 timestamp with timezone');e.statusCode=400;throw e;
   }
   return Date.parse(value);
 }
 function iso(value) {
   const v=text(value);
-  return /^\d{4}-\d{2}-\d{2}T/.test(v) && Number.isFinite(Date.parse(v)) ? new Date(v).toISOString() : null;
+  return isIsoStamp(v) ? new Date(v).toISOString() : null;
 }
 export function buildApprovedRuntimeExport(record, {approvedVideoFileIds=new Set()}={}) {
   const decision=text(record.reviewDecision).toUpperCase();
@@ -150,6 +158,7 @@ export function buildCatalogApprovalFeed({legacyRecords,runtimeSourceRecords,app
     else if(!olds.length)reason='runtime_only_approval';
     else if(raw.length>1)reason='repeated_runtime_identity';
     else if(!next)reason=assessment.reason;
+    else if(sourceKey(next)!==key)reason='source_identity_conflict';
     else if(!sameApprovedState(olds[0],next))reason='source_state_conflict';
     const base={sourceKind,sourceRecordId,legacyObservations:observations,runtimeVersionHashes:runtimeVersions};
     if(reason){

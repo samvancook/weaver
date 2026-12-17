@@ -135,3 +135,16 @@ test('the snapshot binds the entire eligible payload, including metadata beyond 
  assert.notEqual(a.sourceDispositions[0].recordPayloadSha256,b.sourceDispositions[0].recordPayloadSha256);
  assert.notEqual(a.sourceSnapshotHash,b.sourceSnapshotHash);assert.notEqual(a.sourceImportId,b.sourceImportId);
 });
+
+test('unzoned ISO timestamps and impossible dates are never assigned an assumed timezone or rollover date',()=>{
+ for(const updatedAt of ['2026-12-11T17:33:24','2026-02-30T12:00:00Z','2026-12-11T25:00:00Z']){
+  assert.throws(()=>exportSince(updatedAt),/ISO/);
+  const r=source(),legacy=buildApprovedRuntimeExport(r),feed=buildCatalogApprovalFeed({legacyRecords:[legacy],runtimeSourceRecords:[{...r,updatedAt}]});
+  assert.equal(feed.held[0].reason,'runtime_update_time_unverified');assert.equal(feed.held[0].sourceUpdatedAt,null);
+ }
+});
+test('a runtime source kind cannot silently become a different exported source identity',()=>{
+ const r={...source(),sourceKind:'other-source'},legacy={...buildApprovedRuntimeExport(r),sourceKind:'other-source'};
+ const feed=buildCatalogApprovalFeed({legacyRecords:[legacy],runtimeSourceRecords:[r]});
+ assert.equal(feed.records.length,0);assert.equal(feed.held[0].reason,'source_identity_conflict');
+});
