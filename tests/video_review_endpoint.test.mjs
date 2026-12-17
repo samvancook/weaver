@@ -14,6 +14,7 @@ test('actual HTTP review and curation routes refuse unsigned requests before sto
     const r=await fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:'{malformed'});
     assert.equal(r.status,401,path);assert.equal((await r.json()).ok,false);
   }
+  for(const action of ['options','progress']){const r=await fetch(base+'/api/admin/review-assignments/'+action);assert.equal(r.status,401);assert.equal(r.headers.get('cache-control'),'no-store');}
   const events=await fetch(base+'/api/curate/events');assert.equal(events.status,401);
   const page=await fetch(base+'/curate');assert.equal(page.status,200);assert.match(await page.text(),/Volunteer curation/);
   const config=await(await fetch(base+'/api/curate/config')).json();assert.equal(config.enabled,false);assert.equal(config.emailSignInEnabled,false);

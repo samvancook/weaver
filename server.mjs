@@ -9602,12 +9602,13 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (url.pathname.startsWith('/api/admin/review-assignments/')) {
+    res.setHeader('Cache-Control','no-store');
     try {
       const admin=req.weaverAdmin||await verifyAdministrativeCaller(req);
       await refreshFootageEventSets();
       const action=url.pathname.split('/').at(-1);
       if(req.method==='GET'&&action==='options') return sendJson(res,200,{ok:true,target:5,mailConfigured:Boolean(process.env.MANDRILL_AUTHOR_INVITE_API_KEY),events:[...PRIORITY_VIDEO_SETS.values()].map(s=>({id:s.id,label:s.label})).sort((a,b)=>a.label.localeCompare(b.label))});
-      if(req.method==='GET'&&action==='progress') return sendJson(res,200,{ok:true,batches:await reviewAssignmentService.progress()});
+      if(req.method==='GET'&&action==='progress') return sendJson(res,200,{ok:true,schemaVersion:1,generatedAt:new Date().toISOString(),batches:await reviewAssignmentService.progress()});
       if(req.method!=='POST'||!['preview','commit','send-unsent'].includes(action)) return sendJson(res,405,{ok:false,error:'Unsupported assignment operation.'});
       const body=await readRequestBody(req);if(body.length>12000) return sendJson(res,413,{ok:false,error:'Assignment request is too large.'});
       const payload=JSON.parse(body||'{}');
