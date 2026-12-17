@@ -1,4 +1,4 @@
-import {buildApprovedRuntimeFeed, exportSince} from './approved_excerpt_export.mjs';
+import {buildApprovedRuntimeFeed, exportSince, assertApprovedExportCoverage} from './approved_excerpt_export.mjs';
 import {acceptVideoReview} from './video_review_input.mjs';
 import {createCurationStore,curatorKey} from './curation_store.mjs';
 import {createVolunteerVerifier} from './volunteer_auth.mjs';
@@ -4868,16 +4868,25 @@ async function getPublishingBooksByKey() {
 }
 
 async function getApprovedExcerptsExportFromSheets({ since = "" } = {}) {
-  exportSince(since);
+  const boundary = exportSince(since);
   if (excerptStorageMode !== "sheet") {
-    const [source, approvedVideoFileIds] = await Promise.all([
-      syncWeaverRuntimeDb("get_excerpt_records", {}), getApprovedVideoFileIds()
+    const [source, approvedVideoFileIds, compatibility] = await Promise.all([
+      syncWeaverRuntimeDb("get_excerpt_records", {}), getApprovedVideoFileIds(),
+      getLegacyApprovedExcerptsExportFromSheets()
     ]);
-    if (!source?.ok || !Array.isArray(source.records)) throw new Error("Authoritative excerpt records are unavailable");
-    return { ok: true, version: `${appVersion}-service-account`, backend: "weaver_firestore",
+    if (!source?.ok || !Array.isArray(source.records) || !compatibility?.ok || !Array.isArray(compatibility.records)) {
+      throw new Error("Complete approved excerpt sources are unavailable");
+    }
+    const allRecords = buildApprovedRuntimeFeed(source.records, { approvedVideoFileIds });
+    const sourceCoverage = assertApprovedExportCoverage(compatibility.records, allRecords);
+    return { ok: true, version: `${appVersion}-service-account`, backend: "weaver_firestore", sourceCoverage,
       sourceImportId: `weaver-approved-sync-${new Date().toISOString()}`,
-      records: buildApprovedRuntimeFeed(source.records, { since, approvedVideoFileIds }) };
+      records: allRecords.filter(record => boundary === null || Date.parse(record.sourceUpdatedAt) >= boundary) };
   }
+  return getLegacyApprovedExcerptsExportFromSheets({ since });
+}
+
+async function getLegacyApprovedExcerptsExportFromSheets({ since = "" } = {}) {
   await getPublishingBooksByKey();
   const sinceValue = cleanSheetWhitespace(since);
   const values = await getSourceSheetValuesCached();
@@ -9822,7 +9831,8 @@ const server = http.createServer(async (req, res) => {
     } catch (error) {
       return sendJson(res, error.statusCode || 500, {
         ok: false,
-        error: error.message
+        error: error.message,
+        ...(error.coverage ? { sourceCoverage: error.coverage } : {})
       });
     }
   }
@@ -9841,7 +9851,8 @@ const server = http.createServer(async (req, res) => {
     } catch (error) {
       return sendJson(res, error.statusCode || 500, {
         ok: false,
-        error: error.message
+        error: error.message,
+        ...(error.coverage ? { sourceCoverage: error.coverage } : {})
       });
     }
   }

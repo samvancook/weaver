@@ -62,3 +62,20 @@ must not guess a write endpoint, replay approvals, or treat an exported record
 as delivered. Those Catalog-owned dependencies are tracked in the private Codex
 shared-drive execution handoff. Until the deployed reader and one automatic
 intake/readback are verified, database closeout remains open.
+
+## Release hold found by the complete-source comparison
+
+The runtime collection is not a complete replacement for the compatibility
+source. Hosted export now checks the **full** approval populations before any
+incremental filtering. Missing sources, runtime-only approvals, repeated IDs,
+row-number identities and conflicting source content/eligibility return HTTP
+409 with a sanitized coverage receipt and blocked checkpoint. No successful
+partial replacement export is returned. This is an integrity guard, not an ID
+migration or a resolution of the held source records.
+
+Do not deploy this branch into the unresolved source population. Reconcile each
+source/alias and its current eligibility, preserve all existing receipts, and
+establish trustworthy update times before enabling the replacement. The private
+shared handback records the failed full-population acceptance and supersedes the
+previous subset-only verification. Catalog's newer revision/additions and
+canonical-credit contracts also require review before the reader is released.

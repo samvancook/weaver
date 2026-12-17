@@ -54,3 +54,35 @@ export function buildApprovedRuntimeFeed(records, {since='',approvedVideoFileIds
   }).filter(Boolean).filter(r=>boundary===null||Date.parse(r.sourceUpdatedAt)>=boundary)
     .sort((a,b)=>a.sourceUpdatedAt.localeCompare(b.sourceUpdatedAt)||a.sourceRecordId.localeCompare(b.sourceRecordId));
 }
+
+// Before replacing the compatibility source, prove that the complete approval
+// population is accounted for. A successful subset export is not a migration.
+// This read-only guard never assigns IDs, chooses a duplicate, or advances a
+// cursor past unresolved source identities.
+export function assertApprovedExportCoverage(legacyRecords, runtimeRecords) {
+  const key = r => `${text(r.sourceKind)||'weaver'}|${text(r.sourceRecordId)}`;
+  const group = rows => {const m=new Map();for(const row of rows){const k=key(row);if(!m.has(k))m.set(k,[]);m.get(k).push(row);}return m;};
+  const legacy=group(legacyRecords),runtime=group(runtimeRecords),holds={};
+  const hold=reason=>{holds[reason]=(holds[reason]||0)+1;};
+  let matched=0;
+  for(const [id,observations] of legacy){
+    const candidates=runtime.get(id)||[];
+    if(observations.length!==1||candidates.length>1){hold('repeated_source_identity');continue;}
+    if(!text(observations[0].sourceRecordId)||/^weaver:row-\d+$/.test(text(observations[0].sourceRecordId))){hold('unstable_legacy_row_identity');continue;}
+    if(candidates.length!==1){hold('missing_runtime_source');continue;}
+    const old=observations[0],next=candidates[0];
+    const same=['author','poemTitle','bookTitle','excerptText','poemKey'].every(field=>text(old[field])===text(next[field]))
+      && ['approvedForUse','approvedForQuoteImage','approvedForGraphics'].every(field=>old.approval?.[field]===next.approval?.[field]);
+    if(!same){hold('source_state_conflict');continue;}
+    matched++;
+  }
+  for(const [id,rows] of runtime){
+    if(!legacy.has(id))hold('runtime_approval_missing_from_compatibility_source');
+  }
+  const receipt={legacyRows:legacyRecords.length,legacyKeys:legacy.size,runtimeRows:runtimeRecords.length,runtimeKeys:runtime.size,matchedKeys:matched,heldKeys:Object.values(holds).reduce((a,b)=>a+b,0),holds};
+  if(receipt.heldKeys){
+    const error=new Error('Approved excerpt source reconciliation required; no complete replacement export or cursor was issued.');
+    error.statusCode=409;error.coverage={...receipt,complete:false,checkpointBlocked:true};throw error;
+  }
+  return {...receipt,complete:true,checkpointBlocked:false};
+}
