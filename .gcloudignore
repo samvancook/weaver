@@ -53,7 +53,6 @@ data/*
 !data/book_link_overrides.json
 !data/catalog_poem_key_seed_2026-10-15.json
 !data/excerpt_library_qi_status.db
-!data/excerpt_library_runtime.db
 !data/formal_catalog.db
 !data/qi_image_database.csv
 !data/qi_queue_cleanup_updates.csv
@@ -71,3 +70,6 @@ data/*
 !video_hosted_media.mjs
 
 !video_event_milestone.mjs
+
+!catalog_excerpts.py
+!approved_excerpt_export.mjs

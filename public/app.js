@@ -7069,7 +7069,9 @@ function buildValidationMarkup(validation, excerpt) {
     validation.bookCanonicalAuthor
   ].filter(Boolean).join(" - ");
   const displayAuthor = resolveExcerptDisplayAuthor(excerpt, validation);
-  const libraryMarkup = buildLibraryMatchMarkup(validation.libraryExcerptMatch);
+  const libraryMarkup = validation.libraryLookupStatus === "unavailable"
+    ? `<p class="validation validation--warn">Excerpt library check temporarily unavailable. No absence or duplicate conclusion was made.</p>`
+    : buildLibraryMatchMarkup(validation.libraryExcerptMatch);
   const poemLink = buildCatalogPoemLink(validation, excerpt);
   const catalogFormattingMarkup = buildCatalogFormattingMarkup(validation);
 
@@ -7253,12 +7255,12 @@ function getLibraryProductionStatusLabel(status) {
 }
 
 function buildLibraryExcerptLink(match) {
-  if (!match || !match.sourceRow) {
+  if (!match || !match.catalogEntryId) {
     return "";
   }
 
   const url = new URL("/library-excerpt", window.location.origin);
-  url.searchParams.set("sourceRow", String(match.sourceRow));
+  url.searchParams.set("entryId", String(match.catalogEntryId));
   return `<button type="button" class="library-excerpt-link button-link" data-popup-url="${escapeHtml(url.toString())}">View library excerpt</button>`;
 }
 
