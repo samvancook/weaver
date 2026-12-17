@@ -735,8 +735,15 @@ def reconcile_excerpt_handoff(connection, payload):
             or current.get("handoffStatus") not in {"failed", "queued", "sent"}
             or current.get("poetryPleaseItemId") not in {None, "", receipt.get("canonicalExcerptId"), *chain_ids}):
         return {"ok": True, "saved": False, "reason": "excerpt_receipt_unverified"}
-    if (current.get("handoffStatus") == "sent" and current.get("reconciliation")
-            and current.get("poetryPleaseItemId") == receipt.get("canonicalExcerptId")):
+    prior_receipt = (current.get("reconciliation") or {}).get("receipt") or {}
+    delivery = current.get("delivery") or {}
+    if (current.get("handoffStatus") == "sent" and prior_receipt.get("verified") is True
+            and prior_receipt.get("canonicalExcerptId") == receipt.get("canonicalExcerptId")
+            and prior_receipt.get("excerptFingerprint") == receipt.get("excerptFingerprint")
+            and current.get("poetryPleaseItemId") == receipt.get("canonicalExcerptId")
+            and not current.get("errorMessage")
+            and (delivery.get("schemaVersion") != "1"
+                 or delivery.get("state") == "received" and not delivery.get("lastCheckError"))):
         return {"ok": True, "saved": True, "alreadyVerified": True, "record": current}
     now = utc_now_iso()
     audit = {"checkedBy": payload["checkedBy"], "checkedAt": now, "receipt": receipt,
@@ -745,10 +752,13 @@ def reconcile_excerpt_handoff(connection, payload):
              "previousPoetryPleaseItemId": current.get("poetryPleaseItemId"), "mode": "receipt_only_no_resend"}
     if current.get("reconciliation"):
         audit["previousReconciliation"] = current["reconciliation"]
+    if delivery:
+        audit["previousDelivery"] = delivery
     record = {**current, "handoffStatus": "sent", "poetryPleaseItemId": receipt["canonicalExcerptId"],
               "errorMessage": "", "reconciliation": audit, "ledgerUpdatedAt": now}
     if (current.get("delivery") or {}).get("schemaVersion") == "1":
-        record["delivery"] = {**current["delivery"], "state": "received", "leaseExpiresAt": 0, "checkedAt": now}
+        record["delivery"] = {**current["delivery"], "state": "received", "leaseExpiresAt": 0,
+                              "checkedAt": now, "lastCheckError": ""}
     saved = (connection.write_raw_document_if_unchanged(FIRESTORE_EXCERPT_HANDOFFS_COLLECTION, document_id, record, version)
                      if version else connection.create_raw_document_if_absent(FIRESTORE_EXCERPT_HANDOFFS_COLLECTION, document_id, record))
     return {"ok": True, "saved": bool(saved), "record": saved, "reason": "" if saved else "excerpt_handoff_changed"}

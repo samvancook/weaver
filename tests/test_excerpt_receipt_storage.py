@@ -147,4 +147,23 @@ class ExcerptReceiptStorageTest(unittest.TestCase):
             self.assertFalse(reconcile_excerpt_handoff(store,{**self.payload,'expectedRecord':old,'receipt':receipt})['saved'])
             self.assertEqual(store.writes,0)
 
+    def test_receipt_reconciles_acknowledged_and_timeout_without_resend_or_losing_history(self):
+        for state, status, item in [('acknowledged','sent','EXC-ONE'),('needs_reconciliation','failed','')]:
+            old={**self.record,'handoffStatus':status,'poetryPleaseItemId':item,
+                 'reconciliation':{'mode':'old_source_restage'},
+                 'delivery':{'schemaVersion':'1','state':state,'attempts':1,'lastCheckError':'source changed'}}
+            store=Store({excerpt_handoff_document_id('handoff'):old})
+            result=reconcile_excerpt_handoff(store,{**self.payload,'expectedRecord':old})
+            self.assertTrue(result['saved']);row=result['record']
+            self.assertEqual(row['delivery']['state'],'received')
+            self.assertEqual(row['delivery']['attempts'],1)
+            self.assertEqual(row['delivery']['lastCheckError'],'')
+            self.assertEqual(row['reconciliation']['previousDelivery'],old['delivery'])
+            self.assertEqual(row['reconciliation']['previousReconciliation'],old['reconciliation'])
+            self.assertEqual(row['reconciliation']['previousError'],'old 502')
+            for field in ['excerpt','approvedAt','payload','handedOffAt']:
+                self.assertEqual(row[field],old[field])
+            again=reconcile_excerpt_handoff(store,{**self.payload,'expectedRecord':row})
+            self.assertTrue(again['alreadyVerified']);self.assertEqual(store.writes,1)
+
 if __name__=='__main__': unittest.main()
