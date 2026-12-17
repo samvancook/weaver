@@ -908,7 +908,7 @@ def ingest_weaver_approved_records(
 
 def catalog_match_receipt(metadata_json):
     metadata = parse_metadata_json(metadata_json)
-    receipt = {key: metadata[key] for key in ("catalogEntryId", "catalogExcerptHash", "poemKey", "libraryBackend", "sourceVersion") if key in metadata}
+    receipt = {key: metadata[key] for key in ("catalogEntryId", "catalogExcerptHash", "poemKey", "creditStatus", "libraryBackend", "sourceVersion") if key in metadata}
     return {"sourceRow": None, **receipt} if receipt.get("catalogEntryId") else receipt
 
 

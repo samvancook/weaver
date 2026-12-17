@@ -1,81 +1,110 @@
-# Catalog excerpt lookup and approval export
+# Catalog excerpt lookup and approval reconciliation
 
-Hosted excerpt matching reads a disposable Catalog cache in `/tmp`. It never
-reads `data/excerpt_library_runtime.db` or the operator's filesystem. Refreshes
-use protected `/excerpts/rows`, check the complete row count, increasing cursor
-and unchanged before/after summary, then atomically replace the cache. Only clean
-entries without a duplicate pointer enter matching. The observed rowset hash,
-fetch time and Catalog snapshot identify the cache; its maximum age is five
-minutes. An expired refresh failure reports an unavailable library check instead
-of claiming an empty library or using a stale baked database.
+Weaver keeps source approvals and delivery receipts. Catalog owns excerpt
+identity, text versions, key corrections and canonical credit. These changes do
+not send or import anything, assign replacement source IDs, change approvals,
+or enable an intake worker.
 
-Catalog's summary does not currently version every key/text/cleanup overlay.
-The rowset hash identifies the observed response; it is not a server guarantee
-of an atomic overlay revision across pages. Catalog owns that response contract.
+## Complete Catalog source contract
 
-Matches retain the Catalog operational ID, Catalog text hash, current resolved
-poem key and cache version, alongside Weaver's existing matching normalization.
-The two hashes have separate meanings. Library links use `entryId`, never a
-legacy Sheet `sourceRow`. A live view follows up to eight explicit duplicate
-pointers and holds missing/non-clean/cyclic targets. Old row-only links request a
-refresh rather than opening a different record with a coincidentally equal ID.
-This does not mass-update stored Weaver keys or apply pending mapping proposals.
+The opt-in read-only contract is:
 
-The runtime uses its existing Google service identity to access Catalog's
-`catalog-crosswalk-api-key` through Secret Manager. Catalog must add Weaver's
-runtime service account through its documented `crosswalks/readers.txt` publish
-route. An optional existing secret binding may supply `CATALOG_CROSSWALK_API_KEY`.
-No local credential file, new OAuth scope or unprotected Catalog route is used.
+```
+GET /api/excerpts/approved?format=catalog-v2
+GET /api/excerpts/approved?format=catalog-v2&since=2026-12-01T00%3A00%3A00Z
+```
 
-In hosted storage modes, the existing approved export reads `excerptRecords`.
-Corrections and current rejection/hold state take precedence. Canonical export
-labels come from the effective source fields, not legacy validation-column
-positions. The export preserves the existing video approval gate and stable
-source IDs. It includes an exact UTF-8 SHA-256 with its algorithm name.
-`sourceUpdatedAt` is the authoritative record's ISO update time. Incremental
-`since` is parsed as an ISO instant with timezone and is inclusive; consumers
-must upsert by source identity at the boundary. An unknown approval-transition
-time stays null, rather than being invented from intake creation time. This
-export is a read operation, not a delivery worker or proof of Catalog receipt.
+The existing POST exporter accepts `format: "catalog-v2"` too. Its batch ID is
+computed by Weaver; callers cannot replace it. Default-format exports and
+internal Poetry Please source/delivery calls retain their compatibility source.
+They are not evidence of a Catalog migration and must not drive the new intake.
 
-## Release and completion
+The v2 response contains:
 
-Do not promote until Catalog confirms the reader grant and the authenticated
-canary can load a complete cache and resolve a real stable ID/hash/current key.
-Use Weaver's shared release claim and existing exact-source release route.
-Build a clean source image: a patch atop the old image cannot remove the baked
-corpus bytes from its immutable lower layers. Both build-context allowlists now
-exclude that corpus. Preserve existing runtime settings, email-off flags, closed
-events, approved source records and delivery ledgers.
+| Field | Meaning |
+| --- | --- |
+| `schemaVersion`, `protocol` | `2`, `weaver-catalog-approval-v2`; the receiver must explicitly accept this contract. |
+| `sourceImportId` | Deterministic batch ID bound to the source snapshot and normalized query boundary. An identical retry returns the same ID. |
+| `sourceSnapshotHash` | SHA-256 of the complete sorted reconciliation manifest, independent of the query boundary. |
+| `records` | Unique, stable source IDs whose effective content, poem key and approval flags agree between both sources, with a proven runtime update clock. |
+| `held` | Explicit reasons and versioned observation references for unresolved source identities/states. No private runtime-only text, submitter emails or staff notes. |
+| `sourceDispositions` | One disposition for every legacy key and relevant approved runtime candidate, including eligible records before the query boundary. |
+| `sourceCoverage` | Counts for all input rows/keys, all accounted observations, eligible/held keys and unaccounted keys. `complete` means accounting completeness, not intake readiness. |
+| `checkpoint` | Blocked with `nextSince: null` while holds exist. No clock is fabricated to skip a held source. |
 
-Before release, run the Node tests and Python tests with Python 3.11 or newer.
-On the canary, compare the known approved export record against current
-Firestore metadata, verify inclusive date boundaries and stable source counts,
-and read a known Catalog entry plus an explicit duplicate survivor. No resends,
-imports or approval changes are required for these checks.
+Every legacy key and observation must be accounted for. Repeated IDs retain all
+observations and stay held; no winner is chosen. Row-derived IDs remain unchanged
+and held. A missing runtime counterpart is an explicit disposition, not a reason
+to omit an existing source or to create another excerpt. Conflicting states and
+runtime-only approvals remain held until their current source/lineage is proven.
 
-Complete migration also requires Catalog to identify or implement the approved
-hosted intake and return a persisted sourceRecordId → operational ID/hash
-receipt. Catalog must check existing source associations before creating anything
-and make the accepted record discoverable through the agreed read feed. Weaver
-must not guess a write endpoint, replay approvals, or treat an exported record
-as delivered. Those Catalog-owned dependencies are tracked in the private Codex
-shared-drive execution handoff. Until the deployed reader and one automatic
-intake/readback are verified, database closeout remains open.
+The eligibility comparison is conservative and exact for effective author,
+title, book, words, poem key and approval flags. Genuine corrections that differ
+between the two source views require reconciliation; neither view silently wins.
+The currently recorded source ID and any downstream association remain intact.
 
-## Release hold found by the complete-source comparison
+Only the eligible runtime record's ISO `updatedAt` is used for chronological,
+inclusive `since` filtering. Unknown approval-transition times remain null.
+Held observations retain legacy time values explicitly labelled as creation
+values, not verified update times. Holds are returned on every incremental read.
+Changing `since` never hides a hold or removes a key from the full manifest.
 
-The runtime collection is not a complete replacement for the compatibility
-source. Hosted export now checks the **full** approval populations before any
-incremental filtering. Missing sources, runtime-only approvals, repeated IDs,
-row-number identities and conflicting source content/eligibility return HTTP
-409 with a sanitized coverage receipt and blocked checkpoint. No successful
-partial replacement export is returned. This is an integrity guard, not an ID
-migration or a resolution of the held source records.
+Eligible records include an exact UTF-8 SHA-256 and its named algorithm. This is
+distinct from Catalog/legacy normalized-text hashes. A receiver must compare
+like algorithms and preserve source/version history. Raw restricted response
+payloads and receipt storage belong in the owning service, not shared notes.
 
-Do not deploy this branch into the unresolved source population. Reconcile each
-source/alias and its current eligibility, preserve all existing receipts, and
-establish trustworthy update times before enabling the replacement. The private
-shared handback records the failed full-population acceptance and supersedes the
-previous subset-only verification. Catalog's newer revision/additions and
-canonical-credit contracts also require review before the reader is released.
+This export is read-only. A deterministic batch and complete coverage receipt
+are not delivery proof, permission to replay history or authorization to activate
+Catalog writes. Catalog must agree the intake contract, check existing source
+associations/aliases first, preserve overlays, atomically persist dispositions
+and source-specific ID/hash receipts, and return the existing receipt on retry.
+No full-feed checkpoint may advance past unresolved holds. Full snapshots can
+be reconciled by an explicitly authorized receiver without pretending a safe
+incremental cursor already exists.
+
+## Catalog reader
+
+Matching uses a disposable `/tmp` cache from Catalog's protected API. No baked
+`excerpt_library_runtime.db` is uploaded into a clean source image. Catalog must
+list Weaver's runtime service account in its documented `crosswalks/readers.txt`
+and publish through its established route. Hosted reads then use the runtime's
+own Google ID token with the Catalog URL as audience. An existing bound
+`CATALOG_CROSSWALK_API_KEY` remains supported; no local credential file or new
+OAuth scope is used.
+
+The reader validates every page of `/excerpts/rows?fields=identity` and
+`/excerpts/additions`: revision, snapshot, total, increasing cursor and unique
+IDs. Full operational rows must match those identity hashes, current keys and
+cleanup labels. CX text is retrieved by its exact ID/version from the documented
+per-poem additions bundle. Missing additions data is an error, not an empty feed.
+Revision headers are checked again before atomic cache replacement.
+
+Only clean survivor rows enter matching. Author/title/book credit comes from
+resolved current poem identity and unambiguous Catalog book metadata, never
+legacy excerpt labels. Unknown credit stays labelled unverified. Text and hashes
+remain unchanged. Match metadata carries stable Catalog ID, hash, current key,
+credit status and cache version. Live views follow explicit duplicate pointers,
+verify the revision and support both operational and CX IDs. Legacy row-only
+links ask for a refresh rather than opening a coincidentally equal Catalog ID.
+
+A cache is valid for five minutes. Expired refresh/auth/version failures report
+an unavailable library check; no stale baked database is substituted. The cache
+is disposable and can be rebuilt by an authorized cloud instance.
+
+## Release acceptance
+
+Use the existing exact-source/shared-release-claim route and a clean source
+image; an image overlay cannot remove corpus bytes from old immutable layers.
+Before promotion, verify the runtime reader grant, complete revisioned cache,
+known Catalog ID/hash/current credit and duplicate survivor on an authenticated
+canary. Compare the v2 manifest against the full legacy source: zero unaccounted
+keys/observations, retry-stable batch IDs and visible holds independent of since.
+Prove the existing PP source path and protected records/receipts are unchanged.
+No resend, import, approval change or real email is needed for those checks.
+
+Source accounting may be complete while individual holds remain. Those holds
+are explicit work, not lost data and not rejected approvals. Catalog intake and
+end-to-end migration remain open until its separately owned access/intake work
+and one persisted source-specific readback receipt are actually verified. The
+private Codex shared-drive execution handoff records current evidence and owners.

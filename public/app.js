@@ -7201,7 +7201,8 @@ function buildLibraryMatchMarkup(match) {
   const statusMarkup = statusLabel
     ? `<p class="validation validation--library-status"><strong>Production status:</strong> ${escapeHtml(statusLabel)}</p>`
     : "";
-  return `${matchMarkup}${statusMarkup}`;
+  const creditMarkup = match.creditStatus === "unverified" ? `<p class="validation validation--warn">Catalog credit is unverified; no author or title was inferred from the legacy row.</p>` : "";
+  return `${matchMarkup}${statusMarkup}${creditMarkup}`;
 }
 
 function getLibraryBadgeLabel(match) {

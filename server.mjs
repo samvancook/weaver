@@ -1,4 +1,4 @@
-import {buildApprovedRuntimeFeed, exportSince, assertApprovedExportCoverage} from './approved_excerpt_export.mjs';
+import {exportSince, buildCatalogApprovalFeed} from './approved_excerpt_export.mjs';
 import {acceptVideoReview} from './video_review_input.mjs';
 import {createCurationStore,curatorKey} from './curation_store.mjs';
 import {createVolunteerVerifier} from './volunteer_auth.mjs';
@@ -4867,23 +4867,25 @@ async function getPublishingBooksByKey() {
   return publishingBooksCache;
 }
 
+// Existing PP/source workflows retain their compatibility source. Catalog v2
+// explicitly requests complete reconciliation and never invokes a sender.
 async function getApprovedExcerptsExportFromSheets({ since = "" } = {}) {
-  const boundary = exportSince(since);
-  if (excerptStorageMode !== "sheet") {
-    const [source, approvedVideoFileIds, compatibility] = await Promise.all([
-      syncWeaverRuntimeDb("get_excerpt_records", {}), getApprovedVideoFileIds(),
-      getLegacyApprovedExcerptsExportFromSheets()
-    ]);
-    if (!source?.ok || !Array.isArray(source.records) || !compatibility?.ok || !Array.isArray(compatibility.records)) {
-      throw new Error("Complete approved excerpt sources are unavailable");
-    }
-    const allRecords = buildApprovedRuntimeFeed(source.records, { approvedVideoFileIds });
-    const sourceCoverage = assertApprovedExportCoverage(compatibility.records, allRecords);
-    return { ok: true, version: `${appVersion}-service-account`, backend: "weaver_firestore", sourceCoverage,
-      sourceImportId: `weaver-approved-sync-${new Date().toISOString()}`,
-      records: allRecords.filter(record => boundary === null || Date.parse(record.sourceUpdatedAt) >= boundary) };
-  }
   return getLegacyApprovedExcerptsExportFromSheets({ since });
+}
+
+async function getCatalogApprovedExcerptExport({ since = "" } = {}) {
+  exportSince(since);
+  const [source, approvedVideoFileIds, compatibility] = await Promise.all([
+    syncWeaverRuntimeDb("get_excerpt_records", {}), getApprovedVideoFileIds(),
+    getLegacyApprovedExcerptsExportFromSheets()
+  ]);
+  if (!source?.ok || !Array.isArray(source.records) || source.count !== source.records.length
+      || !compatibility?.ok || !Array.isArray(compatibility.records)) {
+    throw new Error("Complete approved excerpt sources are unavailable");
+  }
+  return { ...buildCatalogApprovalFeed({ legacyRecords: compatibility.records,
+    runtimeSourceRecords: source.records, approvedVideoFileIds, since }),
+    version: `${appVersion}-service-account`, backend: "weaver_source_reconciliation" };
 }
 
 async function getLegacyApprovedExcerptsExportFromSheets({ since = "" } = {}) {
@@ -9824,7 +9826,9 @@ const server = http.createServer(async (req, res) => {
 
   if (url.pathname === "/api/excerpts/approved" && req.method === "GET") {
     try {
-      const result = await getApprovedExcerptsExportFromSheets({
+      const format = url.searchParams.get("format") || "";
+      if (format && format !== "catalog-v2") throw adminAuthError("Unsupported excerpt export format", 400);
+      const result = await (format === "catalog-v2" ? getCatalogApprovedExcerptExport : getApprovedExcerptsExportFromSheets)({
         since: url.searchParams.get("since") || ""
       });
       return sendJson(res, 200, result);
@@ -9841,10 +9845,12 @@ const server = http.createServer(async (req, res) => {
     try {
       const body = await readRequestBody(req);
       const parsed = JSON.parse(body || "{}");
-      const result = await getApprovedExcerptsExportFromSheets({
+      const format = parsed.format || "";
+      if (format && format !== "catalog-v2") throw adminAuthError("Unsupported excerpt export format", 400);
+      const result = await (format === "catalog-v2" ? getCatalogApprovedExcerptExport : getApprovedExcerptsExportFromSheets)({
         since: parsed.since || ""
       });
-      if (cleanSheetWhitespace(parsed.sourceImportId)) {
+      if (format !== "catalog-v2" && cleanSheetWhitespace(parsed.sourceImportId)) {
         result.sourceImportId = cleanSheetWhitespace(parsed.sourceImportId);
       }
       return sendJson(res, 200, result);
@@ -10897,7 +10903,7 @@ const server = http.createServer(async (req, res) => {
 
   if (url.pathname === "/library-excerpt" && req.method === "GET") {
     try {
-      const entryId = Number(url.searchParams.get("entryId") || 0);
+      const entryId = url.searchParams.get("entryId") || "";
       const result = await runLibraryExcerptLookup(entryId);
       const libraryStatusLabel = getLibraryStatusLabel(result.libraryStatus);
       const html = result.ok
