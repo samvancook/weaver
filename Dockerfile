@@ -30,6 +30,7 @@ COPY catalog_validate.py ./catalog_validate.py
 COPY catalog_live.py ./catalog_live.py
 COPY catalog_excerpts.py ./catalog_excerpts.py
 COPY approved_excerpt_export.mjs ./approved_excerpt_export.mjs
+COPY catalog_intake_sender.mjs catalog_intake_store.mjs catalog_intake_client.mjs ./
 COPY catalog_poem_text.py ./catalog_poem_text.py
 COPY excerpt_library.py ./excerpt_library.py
 COPY excerpt_library_text.py ./excerpt_library_text.py

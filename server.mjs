@@ -1,3 +1,6 @@
+import {createCatalogIntakeClient} from './catalog_intake_client.mjs';
+import {createCatalogIntakeStore} from './catalog_intake_store.mjs';
+import {runCatalogIntake,CATALOG_INTAKE_PROTOCOL,CATALOG_INTAKE_AUDIENCE} from './catalog_intake_sender.mjs';
 import {exportSince, buildCatalogApprovalFeed} from './approved_excerpt_export.mjs';
 import {acceptVideoReview} from './video_review_input.mjs';
 import {createCurationStore,curatorKey} from './curation_store.mjs';
@@ -2496,6 +2499,19 @@ const reviewAssignmentService = createAssignmentService({
 });
 
 const curationStore=createCurationStore({getToken:getServiceAccountAccessToken});
+// The receiver contract is not published yet. Both explicit flags and the
+// authenticated receiver capabilities are required; deployment alone sends none.
+const catalogIntakeEnabled=process.env.WEAVER_CATALOG_INTAKE_ENABLED==='true'
+  &&process.env.WEAVER_CATALOG_INTAKE_CONTRACT===CATALOG_INTAKE_PROTOCOL;
+const catalogIntakeStore=createCatalogIntakeStore({getToken:getServiceAccountAccessToken});
+const catalogIntakeClient=createCatalogIntakeClient({getIdToken:async()=>{
+  if(!process.env.K_SERVICE)throw Error('Catalog delivery requires the hosted Weaver runtime identity');
+  const u=new URL('http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity');
+  u.searchParams.set('audience',CATALOG_INTAKE_AUDIENCE);u.searchParams.set('format','full');
+  const r=await fetch(u,{headers:{'Metadata-Flavor':'Google'},redirect:'error',signal:AbortSignal.timeout(10000)});
+  if(!r.ok)throw Error('Catalog runtime identity unavailable');return (await r.text()).trim();
+}});
+
 const verifyVolunteerCaller=createVolunteerVerifier({getRoster:async email=>(await curationStore.read('curators',curatorKey(email)))?.value});
 async function verifyVideoReviewer(req) {
   return req.headers['x-weaver-session']==='curator'?verifyVolunteerCaller(req):verifyAdministrativeCaller(req);
@@ -9444,6 +9460,16 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  if (url.pathname === "/api/internal/catalog-intake/tick" && req.method === "POST") {
+    try {
+      await verifyVideoPipelineCaller(req);
+      const body=JSON.parse(await readRequestBody(req)||'{}');
+      if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).some(k=>k!=='dryRun')||body.dryRun!==undefined&&typeof body.dryRun!=='boolean')return sendJson(res,400,{ok:false,error:'Only the dryRun boolean is accepted'});
+      const result=await runCatalogIntake({enabled:catalogIntakeEnabled,dryRun:body.dryRun===true,
+        store:catalogIntakeStore,loadFeed:()=>getCatalogApprovedExcerptExport(),receiver:catalogIntakeClient});
+      console.log('[catalog-intake]',JSON.stringify(result));return sendJson(res,200,result);
+    }catch(error){return sendJson(res,Number(error.statusCode||503),{ok:false,error:error.message});}
+  }
   if (url.pathname === "/api/internal/video-pipeline/tick" && req.method === "POST") {
     try {
       await verifyVideoPipelineCaller(req);

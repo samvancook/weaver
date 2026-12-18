@@ -73,3 +73,7 @@ data/*
 
 !catalog_excerpts.py
 !approved_excerpt_export.mjs
+
+!catalog_intake_sender.mjs
+!catalog_intake_store.mjs
+!catalog_intake_client.mjs
