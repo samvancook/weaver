@@ -27,6 +27,15 @@ test('stale preview refuses and current production links are protected without s
  const f=fixture(),p=f.run('preview');f.context.taskUrl+='&changed=1';assert.throws(()=>f.run('register',{previewKey:p.previewKey}),/preview changed/);assert.equal(f.rows.length,0);
  f.context.sourceSnapshot.existingCurationLinks.push({url:'https://forms.test/legacy'});assert.equal(f.run('preview').canRegister,false);assert.equal(f.register().state,'EXISTING_LINK_PRESERVED');assert.equal(f.rows.length,0);
 });
+test('a Weaver /curate link is added next to an existing Google Form, which is kept; a second Weaver link is refused',()=>{
+ const f=fixture(),form='https://docs.google.com/forms/d/e/legacy/viewform';
+ f.context.taskUrl='https://weaver.buttonpoetry.com/curate?event=pages';f.context.sourceSnapshot.existingCurationLinks.push({eventName:'PAGES',url:form,sourceRow:9});
+ const p=f.run('preview');assert.equal(p.state,'PREVIEW');assert.equal(p.canRegister,true);assert.deepEqual(p.existingLinks.map(l=>[l.url,l.legacyForm]),[[form,true]]);
+ const r=f.register();assert.equal(r.state,'VERIFIED');assert.equal(f.rows.length,1);assert.ok(r.existingLinks.some(l=>l.url===form));
+ assert.equal(f.register().state,'EXISTING_LINK_PRESERVED');assert.equal(f.run('preview').canRegister,false);assert.equal(f.rows.length,1);
+ for(const url of ['https://forms.gle/abc','https://docs.google.com/forms/d/x/edit'])assert.equal(scope.curationRegistrationIsLegacyForm_(url),true);
+ for(const url of ['https://forms.test/legacy','https://weaver.buttonpoetry.com/?videoSet=pages','https://evil.example/docs.google.com/forms/','']) assert.equal(scope.curationRegistrationIsLegacyForm_(url),false);
+});
 for(const failure of ['failAppend','failAudit'])test('ambiguous '+failure+' never appends twice and read-only reconciliation verifies outcome',()=>{
  const f=fixture();if(failure==='failAudit')f.state.failAudit='SOURCE_WRITTEN';else f.state.failAppend=true;
  const r=f.register();assert.equal(r.state,'RECONCILIATION_REQUIRED');assert.equal(f.register().state,'RECONCILIATION_REQUIRED');assert.equal(f.rows.length,1);

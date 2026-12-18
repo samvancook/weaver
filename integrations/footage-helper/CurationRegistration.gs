@@ -10,6 +10,13 @@ function curationRegistrationHash_(value) {
     .map(function(b){return ('0'+((b+256)%256).toString(16)).slice(-2);}).join('');
 }
 
+// Old per-event Google Forms keep running during the /curate pilot. A Weaver link may be
+// added next to them; it never replaces them. Any other existing link (an earlier Weaver
+// link, or something unrecognised) still blocks a new registration.
+function curationRegistrationIsLegacyForm_(url) {
+  return /^https:\/\/(docs\.google\.com\/forms\/|forms\.gle\/)/i.test(String(url || '').trim());
+}
+
 function curationRegistrationPending_(record){return ['VERIFIED','WITHDRAWN','WITHDRAW_REFUSED'].indexOf(record.state)<0;}
 
 // Pure coordinator; every side effect is supplied by a store. Intent precedes
@@ -18,7 +25,9 @@ function curationRegistrationEngine_(store, action, input) {
   const context=store.context(input.eventName);
   const history=store.history(context.eventName);
   const active=store.active(context.eventName);
-  const protectedLinks=(context.sourceSnapshot.existingCurationLinks||[]).concat(active);
+  const protectedLinks=(context.sourceSnapshot.existingCurationLinks||[]).concat(active).map(function(link){
+    return Object.assign({},link,{legacyForm:curationRegistrationIsLegacyForm_(link.url)});});
+  const blockingLinks=protectedLinks.filter(function(link){return !link.legacyForm;});
   const latestById={};history.forEach(function(r){latestById[r.operationId]=r;});
   const operations=Object.keys(latestById).map(function(id){return latestById[id];});
   function result(state, extra) {return Object.assign({state:state,eventName:context.eventName,
@@ -40,14 +49,14 @@ function curationRegistrationEngine_(store, action, input) {
     const selected=unresolved||latest;
     return result(unresolved?'RECONCILIATION_REQUIRED':latest?latest.state:'HISTORY',selected?{operationId:selected.operationId,taskUrl:selected.details.operation.taskUrl}:{});
   }
-  if(action==='preview') return result(protectedLinks.length?'EXISTING_LINK_PRESERVED':'PREVIEW',{
-    canRegister:!protectedLinks.length && !operations.some(function(r){return curationRegistrationPending_(r);}),
+  if(action==='preview') return result(blockingLinks.length?'EXISTING_LINK_PRESERVED':'PREVIEW',{
+    canRegister:!blockingLinks.length && !operations.some(function(r){return curationRegistrationPending_(r);}),
     existingLinks:protectedLinks,previewKey:store.fingerprint({context:context,active:active}),
     message:'Test workspace only. Production inventory will not be changed.'});
   if(action==='register') {
     const unresolved=operations.find(function(r){return curationRegistrationPending_(r);});
     if(unresolved)return result('RECONCILIATION_REQUIRED',{operationId:unresolved.operationId});
-    if(protectedLinks.length) return result('EXISTING_LINK_PRESERVED',{existingLinks:protectedLinks,
+    if(blockingLinks.length) return result('EXISTING_LINK_PRESERVED',{existingLinks:protectedLinks,
       operationId:active.length===1?active[0].operationId||'':''});
     if(input.previewKey!==store.fingerprint({context:context,active:active}))throw new Error('The preview changed. Preview again before recording.');
     const op={operationId:store.uuid(),eventName:context.eventName,taskUrl:context.taskUrl,
@@ -62,7 +71,7 @@ function curationRegistrationEngine_(store, action, input) {
       if(store.refreshDerived)log(op,'DERIVED_UPDATED',{derived:store.refreshDerived(op,false)});
       if(!store.verify(op,false))throw new Error('Source or effective curation link did not verify.');
       log(op,'VERIFIED',{source:source});
-      return result('VERIFIED',{operationId:op.operationId});
+      return result('VERIFIED',{operationId:op.operationId,existingLinks:protectedLinks});
     } catch(error) {
       try {log(op,'UNCERTAIN',{error:String(error.message||error)});}catch(ignore){}
       return result('RECONCILIATION_REQUIRED',{operationId:op.operationId,error:String(error.message||error)});

@@ -2,6 +2,9 @@
 
 Implementation of the December 11 curation handoff (PR #136). Weaver only:
 no changes to PP, Calendar, PIG, Catalog or Footage Helper implementations.
+(December 18: Footage Helper's integration source now registers the
+`/curate?event=` link alongside any existing Google Form; see
+`integrations/footage-helper/CURATION_TASK_LINKS.md`.)
 
 ## Boundaries
 

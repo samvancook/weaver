@@ -1,5 +1,15 @@
 # Event-specific curation links
 
+## 2026-12-18: Helper now hands out the volunteer /curate link
+
+`curationTaskUrl` from Helper is now `https://weaver.buttonpoetry.com/curate?event=<prioritySetId>`, the volunteer curation page. That is the link Helper shows as **Open this event’s volunteer curation page** and the one curation registration records in Inventory. It always uses the production host because curator sign-in is only authorized there. Helper also returns `staffReviewUrl` (`/?videoSet=<prioritySetId>` on the bridge) for staff.
+
+The link only works for people on the active curator roster, and only once staff open the event for curation in Weaver (Assign reviews → open event). Opening it sends nothing.
+
+Old Google Forms keep working. Registration adds the Weaver link next to an event's existing Google Form link (`docs.google.com/forms/…` or `forms.gle/…`) and never replaces or withdraws it. Any other existing link, including an earlier Weaver link, still blocks a second registration. The staff playlist box also accepts a same-site `/curate?event=` link and opens the same event.
+
+## Original staff task link (2026-11)
+
 The curation task identity is the existing Weaver `prioritySetId`. Share `https://<verified-weaver-origin>/?videoSet=<prioritySetId>`. It opens Excerpt gathering → Video and loads that exact event, with the current reviewer's progress. Opening a link does not write a review, decision, inventory submission, or publication.
 
 The test Helper returns `curationTaskUrl` after a saved connection passes its current checks. Use **Check Weaver receipt**, then **Open this event’s curation task in Weaver**. Preview-only, incomplete, and inventory-changed results do not advertise a ready task link. The normal employee Helper deployment is separate from this test deployment.

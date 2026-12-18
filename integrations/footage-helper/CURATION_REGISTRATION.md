@@ -83,3 +83,12 @@ Prepared audit: https://docs.google.com/spreadsheets/d/1bzvyiq8p2sGqJiWTTzSWo9lO
 Execution after approval: prepare a fresh preview; authorize its hash; register once; read back source, audit, Curation, both needs-curation lists, closed state and close picker. A lost response requires history/readback before retry. The owner can inspect the separate audit through **Show live registration history** in the test Helper. Withdrawal and derived recovery are owner-only backend actions in this MVP; normal employee Helper remains v43.
 
 Approval needed: the user's earlier instruction restricts writes to newly created sheets. The first live pilot therefore needs a specific exception to append this one registration in the existing inventory and refresh its live close-event picker. Do not infer approval from the existence of the adapter or its deployment.
+
+## /curate cutover — 2026-12-18
+
+Requested by Sam in the Curation project. Helper now registers the volunteer page `https://weaver.buttonpoetry.com/curate?event=<prioritySetId>` instead of the staff `/?videoSet=` link (see `CURATION_TASK_LINKS.md`).
+
+- **Old forms run alongside.** An existing Google Form link for the event no longer blocks registration. The Weaver link is appended as a second `Add Curation Form` source row; the form row, its formulas and its picker state are untouched. Preview and results list the form as "Google Form kept alongside". Any non-form existing link still returns `EXISTING_LINK_PRESERVED`.
+- **Derived check for that case.** When the event already had a link before registration, the pilot verifier expects only the link list to grow by the new URL; needs-curation, ready, closed and close-picker state must be exactly as before. Withdrawal still expects exact restoration.
+- **Pilot event is configurable, still one event.** Script Property `WEAVER_CURATION_PILOT_EVENT` names the single inventory event the production adapter may write (default: the original PAGES event). The approval record must name that same event, so an approval for one event never carries to another.
+- Production registration is still disabled until the owner authorizes the exact preview. Normal employee Helper deployment is unchanged by this commit; deploying it is a separate step.

@@ -1,7 +1,23 @@
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import vm from 'node:vm';
 const file=fs.readFileSync(new URL('../integrations/footage-helper/CurationRegistrationPilot.gs',import.meta.url),'utf8');
-function scope(){let approval='',ownerChecks=0;const s={weaverRequireOwner_:()=>ownerChecks++,PropertiesService:{getScriptProperties:()=>({getProperty:()=>approval})}};vm.createContext(s);vm.runInContext(file,s);return {s,approve:()=>approval='approved',checks:()=>ownerChecks};}
-test('pilot rejects every other event and defaults to disabled for production appends',()=>{const f=scope();assert.throws(()=>f.s.curationProductionGuard_('MPMU',false),/exact PAGES/);assert.throws(()=>f.s.curationProductionGuard_('PAGES footage from Rudy Francisco 2026',true),/not authorized/);f.s.curationProductionGuard_('PAGES footage from Rudy Francisco 2026',false);f.approve();f.s.curationProductionGuard_('PAGES footage from Rudy Francisco 2026',true);assert.equal(f.checks(),4);});
+const PAGES='PAGES footage from Rudy Francisco 2026';
+function scope(){const props={},ownerChecks={n:0};const s={weaverRequireOwner_:()=>ownerChecks.n++,PropertiesService:{getScriptProperties:()=>({getProperty:k=>props[k]||null})}};vm.createContext(s);vm.runInContext(file,s);return {s,props,approve:(eventName=PAGES)=>props.WEAVER_CURATION_PILOT_APPROVAL=JSON.stringify({eventName,previewKey:'k'}),checks:()=>ownerChecks.n};}
+test('pilot rejects every other event and defaults to disabled for production appends',()=>{const f=scope();assert.throws(()=>f.s.curationProductionGuard_('MPMU',false),/one configured pilot event/);assert.throws(()=>f.s.curationProductionGuard_('PAGES footage from Rudy Francisco 2026',true),/not authorized/);f.s.curationProductionGuard_('PAGES footage from Rudy Francisco 2026',false);f.approve();f.s.curationProductionGuard_('PAGES footage from Rudy Francisco 2026',true);assert.equal(f.checks(),4);});
+test('owner can move the single pilot to the chosen /curate event; an approval for another event does not carry over',()=>{
+ const f=scope();f.approve(PAGES);f.props.WEAVER_CURATION_PILOT_EVENT='Pilot Night 2027';
+ assert.throws(()=>f.s.curationProductionGuard_(PAGES,false),/one configured pilot event/);
+ assert.throws(()=>f.s.curationProductionGuard_('Pilot Night 2027',true),/not authorized/);
+ f.approve('Pilot Night 2027');f.s.curationProductionGuard_('Pilot Night 2027',true);
+});
+test('a Weaver link added next to an existing Google Form changes only the link list',()=>{
+ const {s}=scope(),form='https://docs.google.com/forms/d/e/legacy/viewform',url='https://weaver.buttonpoetry.com/curate?event=pilot';
+ const before={event:{curationLinks:[form],needs:false,eventNeeds:false,ready:false,closed:false,picker:false},otherHashes:{curation:'a'},pickerMatches:true};
+ const after=structuredClone(before);after.event.curationLinks=[form,url];
+ assert.equal(s.curationPilotVerifyDerived_(before,after,url,false),true);
+ const dropped=structuredClone(after);dropped.event.curationLinks=[url];assert.equal(s.curationPilotVerifyDerived_(before,dropped,url,false),false);
+ const flipped=structuredClone(after);flipped.event.ready=true;assert.equal(s.curationPilotVerifyDerived_(before,flipped,url,false),false);
+ assert.equal(s.curationPilotVerifyDerived_(before,before,url,true),true);
+});
 test('production verifier preserves unrelated hashes and requires exact restoration',()=>{
  const {s}=scope(),before={event:{curationLinks:[],needs:true,eventNeeds:true,ready:false,closed:false,picker:false},otherHashes:{curation:'a',needs:'b',eventNeeds:'c',ready:'d',closed:'e',picker:'f'},pickerMatches:true};
  const after={event:{curationLinks:['https://weaver/task'],needs:false,eventNeeds:false,ready:true,closed:false,picker:true},otherHashes:{...before.otherHashes},pickerMatches:true};

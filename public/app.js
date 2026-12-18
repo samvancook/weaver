@@ -2388,7 +2388,8 @@ function resolveVideoPlaylistRequest(selectedSet, enteredUrl) {
   let linkedSet = "";
   try {
     const url = new URL(enteredUrl);
-    linkedSet = url.searchParams.get("videoSet") || "";
+    // Staff task links use /?videoSet=; volunteer links (what Footage Helper now registers) use /curate?event=.
+    linkedSet = url.searchParams.get("videoSet") || (url.pathname.replace(/\/+$/, "") === "/curate" ? url.searchParams.get("event") || "" : "");
     if (linkedSet && url.origin !== window.location.origin) throw new Error("Open that Weaver curation task link directly in its own Weaver site.");
     if (linkedSet && !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,119}$/.test(linkedSet)) throw new Error("This Weaver curation task link is invalid.");
   } catch (error) {
