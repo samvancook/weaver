@@ -3880,9 +3880,12 @@ function buildApprovedExcerptExportRecordFromSheetRow(row, index, canonicalBookA
   const curationLegacyScore = isVideoIntake ? noteMeta.curationLegacyScore : null;
   const curationNotes = isVideoIntake ? (noteMeta.curationNotes || null) : null;
   const validationStatus = cleanSheetWhitespace(row[config.validationStatus - 1]);
-  const canonicalAuthor = cleanSheetWhitespace(row[config.validationCanonicalAuthor - 1]) || author;
-  const canonicalPoemTitle = cleanSheetWhitespace(row[config.validationMatchedPoemTitle - 1]) || poemTitle;
-  const canonicalBookTitle = cleanSheetWhitespace(row[config.validationCanonicalBook - 1]) || bookTitle;
+  // Validation helpers are suggestions, not approved identity. Historical helper
+  // cells can contain shifted record IDs/credits; retain the effective reviewed
+  // source (including explicit correction overrides) in both export projections.
+  const canonicalAuthor = author;
+  const canonicalPoemTitle = poemTitle;
+  const canonicalBookTitle = bookTitle;
   const duplicateGroupId = (row[config.duplicateGroupId - 1] || "").toString();
   if (isVideoIntake && duplicateGroupId.startsWith("video-exact:")) return null;
   const createdTimestamp = cleanSheetWhitespace(row[0]);
