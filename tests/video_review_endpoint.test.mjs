@@ -10,7 +10,7 @@ test('actual HTTP review and curation routes refuse unsigned requests before sto
   t.after(()=>child.kill());
   await Promise.race([new Promise((resolve,reject)=>{child.stdout.on('data',b=>{if(b.toString().includes('server running'))resolve();});child.once('exit',code=>reject(Error('Server exited '+code)));}),new Promise((_,reject)=>setTimeout(()=>reject(Error('Server start timed out')),10000).unref())]);
   const base=`http://127.0.0.1:${port}`;
-  for(const path of ['/api/intake/video-review','/api/curate/votes','/api/admin/curation/mail/send']){
+  for(const path of ['/api/intake/video-review','/api/curate/votes','/api/admin/curation/mail/send','/api/internal/catalog-intake/tick']){
     const r=await fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:'{malformed'});
     assert.equal(r.status,401,path);assert.equal((await r.json()).ok,false);
   }

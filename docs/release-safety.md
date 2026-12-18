@@ -176,3 +176,10 @@ reconcile each difference with source identities and dated authenticated request
 or worker evidence. Do not clear flags, roll back valid user work or assert whole
 collections are unchanged to make a release receipt pass. Unexplained changes
 keep verification unresolved.
+
+
+Catalog sender releases must preserve `catalogIntakeControl` and
+`catalogIntakeDeliveries` in the protected-record comparison as well as existing
+source/approval and receiver ledgers. Neither a missing baseline nor an expired
+attempt authorizes a resend. Keep sender flags off until Catalog publishes the
+bounded contract in [receipt-aware intake](catalog-intake-sender.md).

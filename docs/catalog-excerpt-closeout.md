@@ -112,3 +112,11 @@ are explicit work, not lost data and not rejected approvals. Catalog intake and
 end-to-end migration remain open until its separately owned access/intake work
 and one persisted source-specific readback receipt are actually verified. The
 private Codex shared-drive execution handoff records current evidence and owners.
+
+
+## Permanent sender
+
+The disabled-by-default bounded worker, frozen historical baseline, durable
+receipt ledger and pending Catalog execution contract are documented in
+[receipt-aware intake](catalog-intake-sender.md). The full export is not an
+unsent queue; regular delivery never falls back to posting it.
