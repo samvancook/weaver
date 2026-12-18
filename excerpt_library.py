@@ -906,6 +906,12 @@ def ingest_weaver_approved_records(
     }
 
 
+def catalog_match_receipt(metadata_json):
+    metadata = parse_metadata_json(metadata_json)
+    receipt = {key: metadata[key] for key in ("catalogEntryId", "catalogExcerptHash", "poemKey", "creditStatus", "libraryBackend", "sourceVersion") if key in metadata}
+    return {"sourceRow": None, **receipt} if receipt.get("catalogEntryId") else receipt
+
+
 def find_library_excerpt_match(
     connection: sqlite3.Connection,
     excerpt_text: str | None,
@@ -958,6 +964,7 @@ def find_library_excerpt_match(
             "matchType": "exact",
             "score": 1.0,
             "sourceRow": exact_row[0],
+            **catalog_match_receipt(exact_row[6] if include_metadata else None),
             "recordId": exact_row[1],
             "author": exact_row[2],
             "bookTitle": exact_row[3],
@@ -995,6 +1002,7 @@ def find_library_excerpt_match(
             "matchType": "exact",
             "score": 1.0,
             "sourceRow": row[0],
+            **catalog_match_receipt(row[9] if include_metadata else None),
             "recordId": row[1],
             "author": row[2],
             "bookTitle": row[4],
@@ -1041,6 +1049,7 @@ def find_library_excerpt_match(
             "score": round(min(similarity, 1.0), 3),
             "sharedTokenCount": shared_token_count,
             "sourceRow": row[0],
+            **catalog_match_receipt(row[9] if include_metadata else None),
             "recordId": row[1],
             "author": row[2],
             "bookTitle": row[4],

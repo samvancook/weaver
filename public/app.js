@@ -7069,7 +7069,9 @@ function buildValidationMarkup(validation, excerpt) {
     validation.bookCanonicalAuthor
   ].filter(Boolean).join(" - ");
   const displayAuthor = resolveExcerptDisplayAuthor(excerpt, validation);
-  const libraryMarkup = buildLibraryMatchMarkup(validation.libraryExcerptMatch);
+  const libraryMarkup = validation.libraryLookupStatus === "unavailable"
+    ? `<p class="validation validation--warn">Excerpt library check temporarily unavailable. No absence or duplicate conclusion was made.</p>`
+    : buildLibraryMatchMarkup(validation.libraryExcerptMatch);
   const poemLink = buildCatalogPoemLink(validation, excerpt);
   const catalogFormattingMarkup = buildCatalogFormattingMarkup(validation);
 
@@ -7193,12 +7195,14 @@ function buildLibraryMatchMarkup(match) {
     match.author
   ].filter(Boolean).join(" / ");
   const excerptLink = buildLibraryExcerptLink(match);
-  const locationLabel = `${escapeHtml(meta || "Existing source row")}${match.sourceRow ? `, row ${escapeHtml(String(match.sourceRow))}` : ""}.`;
+  const locationId = match.catalogEntryId ? `, Catalog ID ${escapeHtml(String(match.catalogEntryId))}` : (match.sourceRow ? `, row ${escapeHtml(String(match.sourceRow))}` : "");
+  const locationLabel = `${escapeHtml(meta || "Existing excerpt")}${locationId}.`;
   const matchMarkup = `<p class="validation validation--library-match"><strong>Library match:</strong> ${escapeHtml(label)} ${locationLabel} ${excerptLink}</p>`;
   const statusMarkup = statusLabel
     ? `<p class="validation validation--library-status"><strong>Production status:</strong> ${escapeHtml(statusLabel)}</p>`
     : "";
-  return `${matchMarkup}${statusMarkup}`;
+  const creditMarkup = match.creditStatus === "unverified" ? `<p class="validation validation--warn">Catalog credit is unverified; no author or title was inferred from the legacy row.</p>` : "";
+  return `${matchMarkup}${statusMarkup}${creditMarkup}`;
 }
 
 function getLibraryBadgeLabel(match) {
@@ -7253,12 +7257,12 @@ function getLibraryProductionStatusLabel(status) {
 }
 
 function buildLibraryExcerptLink(match) {
-  if (!match || !match.sourceRow) {
+  if (!match || !match.catalogEntryId) {
     return "";
   }
 
   const url = new URL("/library-excerpt", window.location.origin);
-  url.searchParams.set("sourceRow", String(match.sourceRow));
+  url.searchParams.set("entryId", String(match.catalogEntryId));
   return `<button type="button" class="library-excerpt-link button-link" data-popup-url="${escapeHtml(url.toString())}">View library excerpt</button>`;
 }
 
@@ -7415,7 +7419,9 @@ function collectUpdatesFromContainer(container) {
       reviewDecision === "reject" &&
       libraryMatch?.matchType === "exact" &&
       libraryMatch?.lineBreaksMatch === false &&
-      libraryMatch?.sourceRow
+      libraryMatch?.catalogEntryId
+        ? `catalog-variant:${libraryMatch.catalogEntryId}`
+        : libraryMatch?.sourceRow
         ? `library-variant:${libraryMatch.sourceRow}`
         : "";
 

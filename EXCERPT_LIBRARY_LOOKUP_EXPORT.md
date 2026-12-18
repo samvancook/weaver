@@ -1,6 +1,8 @@
 # Excerpt Library Lookup and Export Contract
 
-Updated: 2026-09-28
+Updated: 2026-12-17
+
+Hosted lookup migration is documented in [Catalog excerpt closeout](docs/catalog-excerpt-closeout.md). The local snapshot/export commands below are historical operator utilities, not the hosted source or proof of automatic Catalog intake.
 
 ## Source and scope
 

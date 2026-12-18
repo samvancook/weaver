@@ -1,3 +1,4 @@
+import {exportSince, buildCatalogApprovalFeed} from './approved_excerpt_export.mjs';
 import {acceptVideoReview} from './video_review_input.mjs';
 import {createCurationStore,curatorKey} from './curation_store.mjs';
 import {createVolunteerVerifier} from './volunteer_auth.mjs';
@@ -4869,7 +4870,28 @@ async function getPublishingBooksByKey() {
   return publishingBooksCache;
 }
 
+// Existing PP/source workflows retain their compatibility source. Catalog v2
+// explicitly requests complete reconciliation and never invokes a sender.
 async function getApprovedExcerptsExportFromSheets({ since = "" } = {}) {
+  return getLegacyApprovedExcerptsExportFromSheets({ since });
+}
+
+async function getCatalogApprovedExcerptExport({ since = "" } = {}) {
+  exportSince(since);
+  const [source, approvedVideoFileIds, compatibility] = await Promise.all([
+    syncWeaverRuntimeDb("get_excerpt_records", {}), getApprovedVideoFileIds(),
+    getLegacyApprovedExcerptsExportFromSheets()
+  ]);
+  if (!source?.ok || !Array.isArray(source.records) || source.count !== source.records.length
+      || !compatibility?.ok || !Array.isArray(compatibility.records)) {
+    throw new Error("Complete approved excerpt sources are unavailable");
+  }
+  return { ...buildCatalogApprovalFeed({ legacyRecords: compatibility.records,
+    runtimeSourceRecords: source.records, approvedVideoFileIds, since }),
+    version: `${appVersion}-service-account`, backend: "weaver_source_reconciliation" };
+}
+
+async function getLegacyApprovedExcerptsExportFromSheets({ since = "" } = {}) {
   await getPublishingBooksByKey();
   const sinceValue = cleanSheetWhitespace(since);
   const values = await getSourceSheetValuesCached();
@@ -9236,7 +9258,7 @@ function runCatalogPoemLookup(bookTitle, poemTitle, excerptText, poemKey = "") {
   });
 }
 
-function runLibraryExcerptLookup(sourceRow) {
+function runLibraryExcerptLookup(entryId) {
   return new Promise((resolve, reject) => {
     const child = spawn("python3", [path.join(__dirname, "excerpt_library_text.py")], {
       env: {
@@ -9265,7 +9287,7 @@ function runLibraryExcerptLookup(sourceRow) {
       }
     });
 
-    child.stdin.write(JSON.stringify({ sourceRow }));
+    child.stdin.write(JSON.stringify({ entryId }));
     child.stdin.end();
   });
 }
@@ -9807,14 +9829,17 @@ const server = http.createServer(async (req, res) => {
 
   if (url.pathname === "/api/excerpts/approved" && req.method === "GET") {
     try {
-      const result = await getApprovedExcerptsExportFromSheets({
+      const format = url.searchParams.get("format") || "";
+      if (format && format !== "catalog-v2") throw adminAuthError("Unsupported excerpt export format", 400);
+      const result = await (format === "catalog-v2" ? getCatalogApprovedExcerptExport : getApprovedExcerptsExportFromSheets)({
         since: url.searchParams.get("since") || ""
       });
       return sendJson(res, 200, result);
     } catch (error) {
-      return sendJson(res, 500, {
+      return sendJson(res, error.statusCode || 500, {
         ok: false,
-        error: error.message
+        error: error.message,
+        ...(error.coverage ? { sourceCoverage: error.coverage } : {})
       });
     }
   }
@@ -9823,17 +9848,20 @@ const server = http.createServer(async (req, res) => {
     try {
       const body = await readRequestBody(req);
       const parsed = JSON.parse(body || "{}");
-      const result = await getApprovedExcerptsExportFromSheets({
+      const format = parsed.format || "";
+      if (format && format !== "catalog-v2") throw adminAuthError("Unsupported excerpt export format", 400);
+      const result = await (format === "catalog-v2" ? getCatalogApprovedExcerptExport : getApprovedExcerptsExportFromSheets)({
         since: parsed.since || ""
       });
-      if (cleanSheetWhitespace(parsed.sourceImportId)) {
+      if (format !== "catalog-v2" && cleanSheetWhitespace(parsed.sourceImportId)) {
         result.sourceImportId = cleanSheetWhitespace(parsed.sourceImportId);
       }
       return sendJson(res, 200, result);
     } catch (error) {
-      return sendJson(res, 500, {
+      return sendJson(res, error.statusCode || 500, {
         ok: false,
-        error: error.message
+        error: error.message,
+        ...(error.coverage ? { sourceCoverage: error.coverage } : {})
       });
     }
   }
@@ -10878,8 +10906,8 @@ const server = http.createServer(async (req, res) => {
 
   if (url.pathname === "/library-excerpt" && req.method === "GET") {
     try {
-      const sourceRow = Number(url.searchParams.get("sourceRow") || 0);
-      const result = await runLibraryExcerptLookup(sourceRow);
+      const entryId = url.searchParams.get("entryId") || "";
+      const result = await runLibraryExcerptLookup(entryId);
       const libraryStatusLabel = getLibraryStatusLabel(result.libraryStatus);
       const html = result.ok
         ? `<!DOCTYPE html>
@@ -10900,7 +10928,7 @@ const server = http.createServer(async (req, res) => {
 </head>
 <body>
   <main>
-    <div class="meta">Excerpt Library Match · Row ${escapeHtml(result.sourceRow)}${result.wordCount ? ` · ${escapeHtml(result.wordCount)} words` : ""}</div>
+    <div class="meta">Catalog Excerpt · ID ${escapeHtml(result.catalogEntryId)}${result.wordCount ? ` · ${escapeHtml(result.wordCount)} words` : ""}</div>
     <h1>${escapeHtml(result.poemTitle || "Untitled")}</h1>
     <h2>${escapeHtml(result.author || "Unknown author")}${result.bookTitle ? ` · ${escapeHtml(result.bookTitle)}` : ""}</h2>
     ${libraryStatusLabel ? `<p class="status">${escapeHtml(libraryStatusLabel)}</p>` : ""}

@@ -9,7 +9,7 @@ import sys
 from functools import lru_cache
 from pathlib import Path
 
-from excerpt_library import DEFAULT_DB_PATH as EXCERPT_LIBRARY_DB_PATH
+from catalog_excerpts import connect_catalog_cache, CatalogExcerptUnavailable
 from excerpt_library import find_library_excerpt_match
 from catalog_live import fetch_readable_book
 
@@ -241,11 +241,7 @@ def find_global_excerpt_match(cursor: sqlite3.Cursor, snippets: list[str]) -> di
 
 
 def load_excerpt_library_connection() -> sqlite3.Connection | None:
-    if not EXCERPT_LIBRARY_DB_PATH.exists():
-        return None
-    connection = sqlite3.connect(EXCERPT_LIBRARY_DB_PATH)
-    connection.row_factory = sqlite3.Row
-    return connection
+    return connect_catalog_cache()
 
 
 def validate_record(
@@ -385,7 +381,12 @@ def main() -> int:
     connection = sqlite3.connect(DB_PATH)
     connection.row_factory = sqlite3.Row
     cursor = connection.cursor()
-    excerpt_library_connection = load_excerpt_library_connection()
+    library_error = None
+    try:
+        excerpt_library_connection = load_excerpt_library_connection()
+    except CatalogExcerptUnavailable as error:
+        excerpt_library_connection = None
+        library_error = str(error)
     try:
         results = [
             validate_record(cursor, record, excerpt_library_connection=excerpt_library_connection)
@@ -395,6 +396,10 @@ def main() -> int:
         if excerpt_library_connection is not None:
             excerpt_library_connection.close()
         connection.close()
+    for result in results:
+        result["libraryLookupStatus"] = "unavailable" if library_error else "catalog_cache"
+        if library_error:
+            result["libraryLookupError"] = library_error
     json.dump({"ok": True, "results": results}, sys.stdout)
     return 0
 
