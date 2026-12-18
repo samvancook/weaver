@@ -148,3 +148,30 @@ test('a runtime source kind cannot silently become a different exported source i
  const feed=buildCatalogApprovalFeed({legacyRecords:[legacy],runtimeSourceRecords:[r]});
  assert.equal(feed.records.length,0);assert.equal(feed.held[0].reason,'source_identity_conflict');
 });
+
+
+test('Catalog holds missing poem keys without changing approvals, compatibility exports or source coverage',()=>{
+ const keyed=source();
+ const missing=[null,undefined,'','   '].map((poemKey,i)=>({...source(),sourceRecordId:'missing-key-'+i,sourceRow:200+i,poemKey}));
+ const runtime=[keyed,...missing],legacy=runtime.map(r=>buildApprovedRuntimeExport(r)),before=structuredClone({runtime,legacy});
+ const feed=buildCatalogApprovalFeed({legacyRecords:legacy,runtimeSourceRecords:runtime});
+ assert.equal(feed.records.length,1);assert.equal(feed.records[0].sourceRecordId,keyed.sourceRecordId);
+ assert.equal(feed.held.length,4);assert.ok(feed.held.every(r=>r.reason==='missing_poem_key'));
+ assert.equal(feed.sourceCoverage.sourceKeys,5);assert.equal(feed.sourceCoverage.accountedLegacyObservations,5);
+ assert.equal(feed.sourceCoverage.unaccountedLegacyKeys,0);assert.equal(feed.sourceCoverage.holds.missing_poem_key,4);
+ assert.equal(feed.sourceCoverage.eligibleKeys,1);assert.equal(feed.sourceCoverage.heldKeys,4);
+ assert.deepEqual({runtime,legacy},before);assert.deepEqual(buildApprovedRuntimeFeed(runtime),buildApprovedRuntimeFeed(before.runtime));
+ assert.ok(missing.every(r=>buildApprovedRuntimeExport(r).approval.approvedForUse));
+ const later=buildCatalogApprovalFeed({legacyRecords:legacy,runtimeSourceRecords:runtime,since:'2030-01-01T00:00:00Z'});
+ assert.deepEqual(later.held,feed.held);assert.equal(later.sourceSnapshotHash,feed.sourceSnapshotHash);
+ assert.equal(later.checkpoint.blocked,true);assert.equal(later.checkpoint.nextSince,null);
+});
+test('missing poem keys do not conceal existing identity or approved-state conflicts',()=>{
+ const runtime={...source(),poemKey:null},legacy=buildApprovedRuntimeExport(runtime);
+ const conflict=buildCatalogApprovalFeed({legacyRecords:[{...legacy,poemTitle:'Different approved title'}],runtimeSourceRecords:[runtime]});
+ assert.equal(conflict.held[0].reason,'source_state_conflict');
+ const repeated=buildCatalogApprovalFeed({legacyRecords:[legacy,{...legacy,sourceRow:124}],runtimeSourceRecords:[runtime]});
+ assert.equal(repeated.held[0].reason,'repeated_source_identity');
+ const unpaired=buildCatalogApprovalFeed({legacyRecords:[],runtimeSourceRecords:[runtime]});
+ assert.equal(unpaired.held[0].reason,'runtime_only_approval');
+});

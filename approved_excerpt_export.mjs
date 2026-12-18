@@ -160,6 +160,8 @@ export function buildCatalogApprovalFeed({legacyRecords,runtimeSourceRecords,app
     else if(!next)reason=assessment.reason;
     else if(sourceKey(next)!==key)reason='source_identity_conflict';
     else if(!sameApprovedState(olds[0],next))reason='source_state_conflict';
+    // Approval is preserved, but Catalog intake requires a verified poem identity.
+    else if(!text(next.poemKey))reason='missing_poem_key';
     const base={sourceKind,sourceRecordId,legacyObservations:observations,runtimeVersionHashes:runtimeVersions};
     if(reason){
       const item={...base,disposition:'held',reason,...(reason==='source_state_conflict'?{conflictingFields:approvedStateDifferences(olds[0],next)}:{}),sourceUpdatedAt:null,sourceApprovedAt:null};
