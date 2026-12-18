@@ -17,6 +17,8 @@ test('without reviewer email the event labels request identity instead of sugges
 test('same-site task URL retains its exact event while Google Form URLs remain usable',()=>{
  const origin='https://weaver.buttonpoetry.com',s={URL,window:{location:{origin}}},resolve=vm.runInNewContext(fn('resolveVideoPlaylistRequest')+';resolveVideoPlaylistRequest',s);
  assert.equal(resolve('',origin+'/?videoSet=mpmu-2026-finals').prioritySetId,'mpmu-2026-finals');assert.equal(resolve('','https://forms.gle/legacy').formUrl,'https://forms.gle/legacy');assert.throws(()=>resolve('','https://other.example/?videoSet=mpmu-2026-finals'),/own Weaver site/);
+ assert.equal(resolve('',origin+'/curate?event=mpmu-2026-finals').prioritySetId,'mpmu-2026-finals');assert.equal(resolve('',origin+'/curate?event=mpmu-2026-finals').formUrl,'');
+ assert.throws(()=>resolve('','https://other.example/curate?event=mpmu-2026-finals'),/own Weaver site/);assert.equal(resolve('',origin+'/other?event=x').formUrl,origin+'/other?event=x');
 });
 test('a selected exact task does not constrain a different event selected afterward',()=>{
  const items=[{sourceFileId:'different',author:'Poet',poemTitle:'Poem',needsPriorityReview:true}],s={contributorShellParams:new URLSearchParams({videoSet:'first',video:'tilt'}),currentGatheringVideoPlaylist:{prioritySetId:'other',allItems:items,items,index:0,reviewerEmail:'sam'},elements:{},videoReviewView:()=> 'todo',applyGatheringVideoPlaylistItem:()=>{},clearGatheringVideoPlaylistItemFields:()=>{},renderVideoLibraryResults:()=>{},updateGatheringVideoPlaylistUi:()=>{}};
@@ -26,8 +28,11 @@ test('a selected exact task does not constrain a different event selected afterw
 const origin='https://footage-bridge---weaver-iasomqy6ja-uc.a.run.app';
 test('Helper exposes a task URL only for a currently accepted saved connection',()=>{
  const helper=readFileSync(new URL('../integrations/footage-helper/WeaverBridge.gs',import.meta.url),'utf8');
- const project=vm.runInNewContext(helper+';weaverReceiptForUi_', {WEAVER_REVIEWED_TEST_URL:origin,encodeURIComponent});
+ const curate='https://weaver.buttonpoetry.com';
+ const project=vm.runInNewContext(helper+';weaverReceiptForUi_', {WEAVER_REVIEWED_TEST_URL:origin,WEAVER_CURATE_ORIGIN:curate,encodeURIComponent});
  const record={eventId:'inventory-event',prioritySetId:'mpmu-2026-finals',manifest:{closed:true},transferComplete:true,status:'linked_existing_event'};
- assert.equal(project(record).curationTaskUrl,origin+'/?videoSet=mpmu-2026-finals');
- for(const extra of [{preview:true},{transferComplete:false},{status:'inventory_changed'}]) assert.equal(project({...record,...extra}).curationTaskUrl,'');
+ assert.equal(project(record).curationTaskUrl,curate+'/curate?event=mpmu-2026-finals');
+ assert.equal(project(record).staffReviewUrl,origin+'/?videoSet=mpmu-2026-finals');
+ for(const extra of [{preview:true},{transferComplete:false},{status:'inventory_changed'}]){assert.equal(project({...record,...extra}).curationTaskUrl,'');assert.equal(project({...record,...extra}).staffReviewUrl,'');}
+ const setup=readFileSync(new URL('../integrations/footage-helper/ConnectionSetup.gs',import.meta.url),'utf8');assert.match(setup,/WEAVER_CURATE_ORIGIN = 'https:\/\/weaver\.buttonpoetry\.com'/);
 });

@@ -1,19 +1,25 @@
 // One-event production adapter. Disabled until the deploying owner authorizes
 // the exact current preview. No permission, formula, media or closure changes.
-const CURATION_PILOT_EVENT='PAGES footage from Rudy Francisco 2026';
+// Exactly one inventory event at a time. The owner may set WEAVER_CURATION_PILOT_EVENT
+// to the chosen /curate pilot event; otherwise the original PAGES pilot applies.
+const CURATION_PILOT_DEFAULT_EVENT='PAGES footage from Rudy Francisco 2026';
+const CURATION_PILOT_EVENT_PROP='WEAVER_CURATION_PILOT_EVENT';
 const CURATION_PILOT_AUDIT_PROP='WEAVER_CURATION_PILOT_AUDIT';
 const CURATION_PILOT_APPROVAL_PROP='WEAVER_CURATION_PILOT_APPROVAL';
 const CURATION_INVENTORY_FORM_ID='1Tmr8J24JMtAmGS2T0eKyKytnLvlx778CM7Hu8g5MP80';
 const CURATION_INVENTORY_CLOSE_ITEM=466810607;
+function curationPilotEvent_() {
+  return String(PropertiesService.getScriptProperties().getProperty(CURATION_PILOT_EVENT_PROP)||'').trim()||CURATION_PILOT_DEFAULT_EVENT;
+}
 function curationProductionGuard_(eventName,requireApproval) {
   weaverRequireOwner_();
-  if(eventName!==CURATION_PILOT_EVENT)throw new Error('The inventory pilot is limited to the exact PAGES event.');
-  if(requireApproval){const approved=PropertiesService.getScriptProperties().getProperty(CURATION_PILOT_APPROVAL_PROP);if(!approved)throw new Error('The production pilot is not authorized.');}
+  if(eventName!==curationPilotEvent_())throw new Error('The inventory pilot is limited to the one configured pilot event.');
+  if(requireApproval){const approved=JSON.parse(PropertiesService.getScriptProperties().getProperty(CURATION_PILOT_APPROVAL_PROP)||'null');if(!approved||approved.eventName!==eventName)throw new Error('The production pilot is not authorized.');}
 }
 function curationPilotAuditBook_() {
   const props=PropertiesService.getScriptProperties(),id=props.getProperty(CURATION_PILOT_AUDIT_PROP);
   if(id){if(id===RETITLE_CONFIG.spreadsheetId)throw new Error('The audit must be in a Helper-owned file.');return SpreadsheetApp.openById(id);}
-  const book=SpreadsheetApp.create('Footage Helper — PAGES curation registration audit');
+  const book=SpreadsheetApp.create('Footage Helper — inventory curation registration audit');
   const sheet=book.getSheets()[0];sheet.setName('Audit');sheet.appendRow(CURATION_REGISTRATION_AUDIT_HEADERS);sheet.setFrozenRows(1);
   props.setProperty(CURATION_PILOT_AUDIT_PROP,book.getId());return book;
 }
@@ -35,21 +41,26 @@ function curationPilotDerivedSnapshot_(book,form,eventName) {
     pickerMatches:JSON.stringify(raw.closePicker.slice().sort())===JSON.stringify((raw.readyToClose.length?raw.readyToClose:[CURATION_EMPTY_CLOSE_CHOICE]).slice().sort())};
 }
 function curationPilotVerifyDerived_(before,after,url,withdrawn) {
-  const expected=withdrawn?before.event:{curationLinks:[url],needs:false,eventNeeds:false,ready:true,closed:false,picker:true};
+  // With an existing Google Form link, the event already left the needs-curation lists, so
+  // adding the Weaver link alongside must change nothing except the link list itself.
+  const alongside=before.event.curationLinks.length>0;
+  const expected=withdrawn?before.event:alongside?Object.assign({},before.event,{curationLinks:before.event.curationLinks.concat([url])})
+    :{curationLinks:[url],needs:false,eventNeeds:false,ready:true,closed:false,picker:true};
   return after.pickerMatches&&JSON.stringify(after.otherHashes)===JSON.stringify(before.otherHashes)&&JSON.stringify(after.event)===JSON.stringify(expected);
 }
 function curationPilotStore_(action) {
-  curationProductionGuard_(CURATION_PILOT_EVENT,false);
+  const pilotEvent=curationPilotEvent_();
+  curationProductionGuard_(pilotEvent,false);
   const book=getRetitleSpreadsheet_();if(book.getId()!==RETITLE_CONFIG.spreadsheetId)throw new Error('Inventory destination changed.');
   const form=FormApp.openById(CURATION_INVENTORY_FORM_ID),auditBook=curationPilotAuditBook_();
   // No current receipt is required to inspect or reverse an already-owned operation.
-  const context=(action==='preview'||action==='register')?curationRegistrationSourceContext_(CURATION_PILOT_EVENT):{eventName:CURATION_PILOT_EVENT,taskUrl:'',sourceSnapshot:{existingCurationLinks:[]}};
+  const context=(action==='preview'||action==='register')?curationRegistrationSourceContext_(pilotEvent):{eventName:pilotEvent,taskUrl:'',sourceSnapshot:{existingCurationLinks:[]}};
   if(action==='preview'||action==='register'){
-    context.sourceSnapshot.derivedBefore=curationPilotDerivedSnapshot_(book,form,CURATION_PILOT_EVENT);
+    context.sourceSnapshot.derivedBefore=curationPilotDerivedSnapshot_(book,form,pilotEvent);
     const d=context.sourceSnapshot.derivedBefore;
     if(!d.pickerMatches||d.event.closed||!d.event.needs||!d.event.eventNeeds) {
       // Existing registrations are returned intact, including after a successful retry.
-      if(!context.sourceSnapshot.existingCurationLinks.length)throw new Error('The PAGES pilot baseline changed; no source write is allowed.');
+      if(!context.sourceSnapshot.existingCurationLinks.length)throw new Error('The pilot event baseline changed; no source write is allowed.');
     }
   }
   const store=curationRegistrationSpreadsheetStore_(book,context,{pilot:true,auditBook:auditBook,action:action}),verifySourceAndLink=store.verify;
@@ -82,8 +93,8 @@ function curationPilotRun_(action,eventName,extra) {
     }
     const result=curationRegistrationEngine_(store,action,input);
     result.productionEnabled=!!PropertiesService.getScriptProperties().getProperty(CURATION_PILOT_APPROVAL_PROP);
-    result.pilotEvent=CURATION_PILOT_EVENT;
-    if(action==='preview'&&!result.productionEnabled){result.canRegister=false;result.message='PAGES pilot prepared, but live recording is disabled pending authorization. Production inventory was not changed.';}
+    result.pilotEvent=curationPilotEvent_();
+    if(action==='preview'&&!result.productionEnabled){result.canRegister=false;result.message='Pilot prepared, but live recording is disabled pending authorization. Production inventory was not changed.';}
     return result;
   }finally{lock.releaseLock();}
 }
@@ -91,7 +102,7 @@ function prepareInventoryCurationRegistration(eventName){return curationPilotRun
 // This owner-only capability is invoked only after approval of the exact live pilot.
 function authorizeInventoryCurationPilot(eventName,previewKey) {
   curationProductionGuard_(eventName,false);const preview=prepareInventoryCurationRegistration(eventName);
-  if(preview.state!=='PREVIEW'||preview.previewKey!==previewKey)throw new Error('The current PAGES preview changed.');
+  if(preview.state!=='PREVIEW'||preview.previewKey!==previewKey)throw new Error('The current pilot preview changed.');
   PropertiesService.getScriptProperties().setProperty(CURATION_PILOT_APPROVAL_PROP,JSON.stringify({eventName:eventName,previewKey:previewKey,actor:Session.getActiveUser().getEmail(),at:new Date().toISOString()}));
   return {state:'PILOT_AUTHORIZED',eventName:eventName};
 }

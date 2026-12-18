@@ -251,7 +251,7 @@
             PREVIEW:'Preview ready. The event link can be recorded in the test workspace.',
             VERIFIED:r.destination==='inventory'?'Inventory registration saved and verified.':'Test registration saved and verified.',
             WITHDRAWN:r.destination==='inventory'?'Inventory registration withdrawn. Its history is retained.':'Test registration withdrawn. Its history is retained.',
-            EXISTING_LINK_PRESERVED:'This event already has a curation link. It was preserved.',
+            EXISTING_LINK_PRESERVED:'This event already has a Weaver curation link. It was preserved.',
             RECONCILIATION_REQUIRED:'The outcome needs a recheck. No additional registration will be written.',
             CHANGED_RECORD_PRESERVED:'The record changed. Withdrawal was refused and the record was preserved.',
             WITHDRAW_REFUSED:'The record changed. It needs review before withdrawal.',
@@ -263,7 +263,7 @@
           if(r.message) {const p=document.createElement('p');p.textContent=r.message;status.append(p);}
           if(r.taskUrl) {const p=document.createElement('p');p.textContent='Event: '+r.eventName+' · Link: '+r.taskUrl;status.append(p);}
           if(r.sandboxUrl) {const a=document.createElement('a');a.href=r.sandboxUrl;a.target='_blank';a.rel='noopener noreferrer';a.textContent=r.destination==='inventory'?'Open live registration audit':'Open test spreadsheet and full Audit';status.append(a);}
-          (r.existingLinks||[]).forEach(link => {const p=document.createElement('p');p.textContent='Existing link preserved: '+link.url;status.append(p);});
+          (r.existingLinks||[]).forEach(link => {const p=document.createElement('p');p.textContent=(link.legacyForm?'Google Form kept alongside: ':'Existing link preserved: ')+link.url;status.append(p);});
           (r.history||[]).slice(-20).forEach(entry => {const p=document.createElement('p');p.textContent=entry.at+' · '+entry.actor+' · '+entry.state+' · '+entry.operationId;status.append(p);});
           document.getElementById('curationRegister').disabled = !r.canRegister;
           document.getElementById('curationWithdraw').disabled = r.destination==='inventory' || r.state!=='VERIFIED' || !curationOperationId;
@@ -299,11 +299,18 @@
           const task = document.createElement('p');
           const link = document.createElement('a');
           link.href = r.curationTaskUrl; link.target = '_blank'; link.rel = 'noopener noreferrer';
-          link.textContent = 'Open this event’s curation task in Weaver';
+          link.textContent = 'Open this event’s volunteer curation page (/curate)';
           task.append(link); status.append(task);
           const help = document.createElement('p');
-          help.textContent = 'This event-specific link can be shared with curators. It opens the existing queue and preserves their progress.';
+          help.textContent = 'Share this link with volunteer curators. It works for people on the Weaver curator roster once staff open the event for curation, and keeps each curator’s progress. Any existing Google Form for this event is kept and keeps working.';
           status.append(help);
+        }
+        if (r.staffReviewUrl) {
+          const staff = document.createElement('p');
+          const link = document.createElement('a');
+          link.href = r.staffReviewUrl; link.target = '_blank'; link.rel = 'noopener noreferrer';
+          link.textContent = 'Open the staff review screen for this event';
+          staff.append(link); status.append(staff);
         }
         (r.currentUnavailableFileIds || []).forEach(id => {
           const missing = document.createElement('p');
