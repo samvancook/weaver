@@ -37,6 +37,10 @@ observations and stay held; no winner is chosen. Row-derived IDs remain unchange
 and held. A missing runtime counterpart is an explicit disposition, not a reason
 to omit an existing source or to create another excerpt. Conflicting states and
 runtime-only approvals remain held until their current source/lineage is proven.
+An otherwise matching approval with an empty poem key is held as
+`missing_poem_key`. This does not revoke approval or alter the compatibility
+feed. Weaver does not invent a key; Catalog must still verify any supplied key
+against its authoritative active identities before accepting intake.
 
 The eligibility comparison is conservative and exact for effective author,
 title, book, words, poem key and approval flags. Genuine corrections that differ
